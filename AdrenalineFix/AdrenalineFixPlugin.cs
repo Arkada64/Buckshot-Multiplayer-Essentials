@@ -1,0 +1,298 @@
+using System;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using _2AwesomeStudio.Buckshot.Multiplayer;
+
+namespace AdrenalineFix
+{
+    /// <summary>
+    /// Repairs the adrenaline (steal) pick.
+    ///
+    /// The steal grid goes live from the adrenaline animation's camera event, but the action that
+    /// played the adrenaline is still registered as pending at that moment. A click inside that
+    /// window reaches MPItemInteraction.StealItemAtIndex and dies inside
+    /// MPInteractionManager.SendRPC_Interaction, which refuses to send while a request is in flight.
+    /// The steal view stays open, the click has already hidden the cursor, and the item that was
+    /// aimed at looks dead - so the adrenaline ends up spent on a different item or lost.
+    ///
+    /// Here a click on an item that really exists is held and replayed the moment the steal view is
+    /// live and nothing is in flight. A click on an item that is already gone refreshes the steal
+    /// grid instead of firing a request the server cannot resolve, and a steal session left pending
+    /// for too long is unstuck rather than leaving the whole grid unclickable.
+    /// </summary>
+    [BepInPlugin("buckshot.adrenalinefix", "Adrenaline Fix", PluginVersion)]
+    public class AdrenalineFixPlugin : BaseUnityPlugin
+    {
+        public const string PluginVersion = "0.1.0";
+
+        internal static AdrenalineFixPlugin Instance;
+        internal static ManualLogSource L;
+
+        /// <summary>How long a held click is worth replaying for.</summary>
+        private const float ReplayWindowSeconds = 3f;
+
+        /// <summary>A steal that stays pending this long is not going to resolve by itself.</summary>
+        private const float StuckSeconds = 5f;
+
+        private static readonly System.Reflection.FieldInfo GridPanelsField =
+            AccessTools.Field(typeof(MPItemInteraction), "_itemGridPanels");
+
+        private static bool _held;
+        private static int _heldOwner;
+        private static int _heldGrid;
+        private static float _heldAt;
+        private static int _heldReplays;
+
+        private static float _stealingSince = -1f;
+        private static bool _wasStealing;
+
+        private void Awake()
+        {
+            Instance = this;
+            L = Logger;
+            L.LogInfo($"=== Adrenaline Fix {PluginVersion} ===");
+
+            try
+            {
+                var harmony = new Harmony("buckshot.adrenalinefix");
+                harmony.PatchAll(typeof(PatchStealClick));
+                L.LogInfo("[patch] 1 applied, 0 failed");
+            }
+            catch (Exception e)
+            {
+                L.LogError("[patch] failed: " + e);
+            }
+        }
+
+        private void Update()
+        {
+            ReplayHeldClick();
+            UnstickStealSession();
+        }
+
+        /// <summary>
+        /// Re-sends a click that arrived before the steal view was ready. The same call the button
+        /// would have made, with the same owner and grid, so the game's own mapping is untouched.
+        /// </summary>
+        private void ReplayHeldClick()
+        {
+            if (!_held)
+            {
+                return;
+            }
+
+            float now = Time.realtimeSinceStartup;
+            if (now - _heldAt > ReplayWindowSeconds)
+            {
+                L.LogWarning($"[steal] gave up replaying seat {_heldOwner} slot {_heldGrid} after {ReplayWindowSeconds:0.#}s");
+                _held = false;
+                return;
+            }
+
+            var interaction = UnityEngine.Object.FindFirstObjectByType<MPItemInteraction>();
+            if (interaction == null)
+            {
+                return;
+            }
+
+            var references = interaction.ReferenceManager;
+            if (references == null)
+            {
+                return;
+            }
+
+            var permissions = references.GetManager<MPUserPermissionManager>();
+            if (permissions == null || !permissions.IsStealingItem)
+            {
+                // The view closed without the click being usable: nothing to steal any more.
+                if (now - _heldAt > 1f)
+                {
+                    _held = false;
+                }
+
+                return;
+            }
+
+            if (permissions.HasPendingRPC || CameraTweening(references))
+            {
+                return;
+            }
+
+            int owner = _heldOwner;
+            int grid = _heldGrid;
+            _held = false;
+            _heldReplays++;
+
+            try
+            {
+                L.LogInfo($"[steal] replaying seat {owner} slot {grid} (held {now - _heldAt:0.00}s)");
+                interaction.StealItemAtIndex(owner, grid);
+            }
+            catch (Exception e)
+            {
+                L.LogWarning("[steal] replay failed: " + e.Message);
+            }
+        }
+
+        private void UnstickStealSession()
+        {
+            var interaction = UnityEngine.Object.FindFirstObjectByType<MPItemInteraction>();
+            var references = interaction != null ? interaction.ReferenceManager : null;
+            var permissions = references != null ? references.GetManager<MPUserPermissionManager>() : null;
+
+            if (permissions == null || !permissions.IsStealingItem)
+            {
+                _wasStealing = false;
+                _stealingSince = -1f;
+                return;
+            }
+
+            float now = Time.realtimeSinceStartup;
+            if (!_wasStealing)
+            {
+                _wasStealing = true;
+                _stealingSince = now;
+                return;
+            }
+
+            if (!permissions.HasPendingRPC)
+            {
+                // Normal: the steal is live and the grid is usable again.
+                _stealingSince = now;
+                return;
+            }
+
+            if (now - _stealingSince < StuckSeconds)
+            {
+                return;
+            }
+
+            _stealingSince = now;
+            L.LogWarning("[steal] pending action never cleared while stealing - unsticking the grid");
+
+            try
+            {
+                permissions.ResetPendingRPC(false);
+                interaction.ToggleItemStealView(true);
+            }
+            catch (Exception e)
+            {
+                L.LogWarning("[steal] unstuck failed: " + e.Message);
+            }
+        }
+
+        private static bool CameraTweening(MPReferencesManager references)
+        {
+            try
+            {
+                var camera = references.GetManager<MPCameraManager>();
+                return camera != null && camera.IsCameraTweening;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static MPItem GridItem(MPItemInteraction interaction, int ownerIndex, int gridIndex)
+        {
+            var panels = GridPanelsField != null ? GridPanelsField.GetValue(interaction) as MPItemGridPanel[] : null;
+            if (panels == null || ownerIndex < 0 || ownerIndex >= panels.Length)
+            {
+                return null;
+            }
+
+            var panel = panels[ownerIndex];
+            if (panel == null || gridIndex < 0)
+            {
+                return null;
+            }
+
+            return panel.GetGridItem(gridIndex);
+        }
+
+        private static void Hold(int owner, int grid, string why)
+        {
+            _held = true;
+            _heldOwner = owner;
+            _heldGrid = grid;
+            _heldAt = Time.realtimeSinceStartup;
+            L.LogInfo($"[steal] click on seat {owner} slot {grid} held ({why})");
+        }
+
+        /// <summary>
+        /// Runs before the click turns into a steal request. Returning false keeps the request from
+        /// being thrown away by a pending action or sent for an item that is no longer there.
+        /// </summary>
+        [HarmonyPatch(typeof(MPItemInteraction), nameof(MPItemInteraction.StealItemAtIndex))]
+        internal static class PatchStealClick
+        {
+            internal static int HeldCount;
+            internal static int BlockedCount;
+
+            private static bool Prefix(MPItemInteraction __instance, int targetIndex, int gridIndex)
+            {
+                try
+                {
+                    if (__instance == null || targetIndex < 0 || gridIndex < 0)
+                    {
+                        return false;
+                    }
+
+                    if (GridItem(__instance, targetIndex, gridIndex) == null)
+                    {
+                        // The button outlived its item. Nothing to send; make the grid tell the truth.
+                        BlockedCount++;
+                        L.LogWarning($"[steal] seat {targetIndex} slot {gridIndex} is empty - refreshing the steal grid");
+                        try
+                        {
+                            __instance.ToggleItemStealView(true);
+                        }
+                        catch (Exception)
+                        {
+                        }
+
+                        return false;
+                    }
+
+                    var references = __instance.ReferenceManager;
+                    var permissions = references != null ? references.GetManager<MPUserPermissionManager>() : null;
+                    if (permissions == null)
+                    {
+                        return true;
+                    }
+
+                    if (!permissions.IsStealingItem)
+                    {
+                        HeldCount++;
+                        Hold(targetIndex, gridIndex, "steal view not live yet");
+                        return false;
+                    }
+
+                    if (permissions.HasPendingRPC)
+                    {
+                        HeldCount++;
+                        Hold(targetIndex, gridIndex, "previous action still in flight");
+                        return false;
+                    }
+
+                    if (CameraTweening(references))
+                    {
+                        HeldCount++;
+                        Hold(targetIndex, gridIndex, "camera still moving");
+                        return false;
+                    }
+
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    L.LogWarning("[steal] click check failed: " + e.Message);
+                    return true;
+                }
+            }
+        }
+    }
+}

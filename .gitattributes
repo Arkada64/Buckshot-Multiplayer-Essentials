@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.cs text
+*.csproj text
+*.sh text
+*.md text
+*.dll binary
