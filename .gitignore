@@ -8,6 +8,11 @@ dist/
 # Local toolchain (the dotnet SDK used on the machine the mods were written on)
 tools/
 
+# Local GitHub token used for release automation. Never commit or share.
+.gh_token
+.token
+*.token
+
 # Decompiled game code and extracted game data. Never publish this: it is the
 # game's own copyrighted assembly, and every builder is expected to supply
 # their own copy through their own game install.
