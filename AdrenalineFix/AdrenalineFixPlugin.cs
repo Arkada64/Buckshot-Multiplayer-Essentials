@@ -18,20 +18,20 @@ namespace AdrenalineFix
     /// aimed at looks dead - so the adrenaline ends up spent on a different item or lost.
     ///
     /// Here a click on an item that really exists is held and replayed the moment the steal view is
-    /// live and nothing is in flight. A click on an item that is already gone refreshes the steal
-    /// grid instead of firing a request the server cannot resolve, and a steal session left pending
-    /// for too long is unstuck rather than leaving the whole grid unclickable.
+    /// live and nothing is in flight. The hold has no expiry: it waits for the steal view instead of
+    /// dropping the click after a fixed number of seconds, and it is only discarded when the steal
+    /// view has come and gone, or when the slot no longer holds an item. A click on an item that is
+    /// already gone refreshes the steal grid instead of firing a request the server cannot resolve,
+    /// and a steal session left pending for too long is unstuck rather than leaving the whole grid
+    /// unclickable.
     /// </summary>
     [BepInPlugin("buckshot.adrenalinefix", "Adrenaline Fix", PluginVersion)]
     public class AdrenalineFixPlugin : BaseUnityPlugin
     {
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.1.1";
 
         internal static AdrenalineFixPlugin Instance;
         internal static ManualLogSource L;
-
-        /// <summary>How long a held click is worth replaying for.</summary>
-        private const float ReplayWindowSeconds = 3f;
 
         /// <summary>A steal that stays pending this long is not going to resolve by itself.</summary>
         private const float StuckSeconds = 5f;
@@ -40,9 +40,9 @@ namespace AdrenalineFix
             AccessTools.Field(typeof(MPItemInteraction), "_itemGridPanels");
 
         private static bool _held;
+        private static bool _heldSawStealing;
         private static int _heldOwner;
         private static int _heldGrid;
-        private static float _heldAt;
         private static int _heldReplays;
 
         private static float _stealingSince = -1f;
@@ -83,14 +83,6 @@ namespace AdrenalineFix
                 return;
             }
 
-            float now = Time.realtimeSinceStartup;
-            if (now - _heldAt > ReplayWindowSeconds)
-            {
-                L.LogWarning($"[steal] gave up replaying seat {_heldOwner} slot {_heldGrid} after {ReplayWindowSeconds:0.#}s");
-                _held = false;
-                return;
-            }
-
             var interaction = UnityEngine.Object.FindFirstObjectByType<MPItemInteraction>();
             if (interaction == null)
             {
@@ -104,16 +96,26 @@ namespace AdrenalineFix
             }
 
             var permissions = references.GetManager<MPUserPermissionManager>();
-            if (permissions == null || !permissions.IsStealingItem)
+            if (permissions == null)
             {
-                // The view closed without the click being usable: nothing to steal any more.
-                if (now - _heldAt > 1f)
-                {
-                    _held = false;
-                }
-
                 return;
             }
+
+            if (!permissions.IsStealingItem)
+            {
+                if (_heldSawStealing)
+                {
+                    // The steal view was live and is now closed without the click being used: the
+                    // session is over, so there is nothing left to send. No timer is involved.
+                    _held = false;
+                    L.LogInfo($"[steal] steal view closed before the click could be sent - dropped seat {_heldOwner} slot {_heldGrid}");
+                }
+
+                // Otherwise the view has not gone live yet; the whole point of holding is to wait.
+                return;
+            }
+
+            _heldSawStealing = true;
 
             if (permissions.HasPendingRPC || CameraTweening(references))
             {
@@ -122,12 +124,20 @@ namespace AdrenalineFix
 
             int owner = _heldOwner;
             int grid = _heldGrid;
+
+            if (GridItem(interaction, owner, grid) == null)
+            {
+                _held = false;
+                L.LogInfo($"[steal] seat {owner} slot {grid} no longer holds an item - dropped");
+                return;
+            }
+
             _held = false;
             _heldReplays++;
 
             try
             {
-                L.LogInfo($"[steal] replaying seat {owner} slot {grid} (held {now - _heldAt:0.00}s)");
+                L.LogInfo($"[steal] replaying seat {owner} slot {grid}");
                 interaction.StealItemAtIndex(owner, grid);
             }
             catch (Exception e)
@@ -216,9 +226,9 @@ namespace AdrenalineFix
         private static void Hold(int owner, int grid, string why)
         {
             _held = true;
+            _heldSawStealing = false;
             _heldOwner = owner;
             _heldGrid = grid;
-            _heldAt = Time.realtimeSinceStartup;
             L.LogInfo($"[steal] click on seat {owner} slot {grid} held ({why})");
         }
 

@@ -20,7 +20,7 @@ Everything here is **multiplayer only** (except the single-player game itself, w
 | --- | --- | --- | --- |
 | **Bot Seats** (`BotSeats.dll`) | 0.8.12 | Adds computer-controlled players to empty seats in a host's lobby | Host only |
 | **Round Randomizer** (`RoundRandomizer.dll`) | 0.2.1 | Randomizes shells per load and items per player, for every peer | Host only |
-| **Adrenaline Fix** (`AdrenalineFix.dll`) | 0.1.0 | Makes the adrenaline steal grid accept clicks reliably | Every player who wants the fix |
+| **Adrenaline Fix** (`AdrenalineFix.dll`) | 0.1.1 | Makes the adrenaline steal grid accept clicks reliably | Every player who wants the fix |
 
 Ready-built DLLs are in [`plugins/`](plugins). Source for each is in its own folder, with the build script at the repository root.
 
@@ -68,8 +68,8 @@ Ready-built DLLs are in [`plugins/`](plugins). Source for each is in its own fol
 
    ```
    [Info   :   BepInEx] BepInEx 5.4.23.5 - BuckshotRoulette
-   [Info   :   BepInEx] Loading [Adrenaline Fix 0.1.0]
-   [Info   :Adrenaline Fix] === Adrenaline Fix 0.1.0 ===
+   [Info   :   BepInEx] Loading [Adrenaline Fix 0.1.1]
+   [Info   :Adrenaline Fix] === Adrenaline Fix 0.1.1 ===
    [Info   :Adrenaline Fix] [patch] 1 applied, 0 failed
    [Info   :   BepInEx] Loading [Bot Seats 0.8.12]
    [Info   : Bot Seats] === BotSeats 0.8.12 ===
@@ -244,7 +244,7 @@ This plugin fixes the interaction instead of the timing:
 - **A click on a slot that no longer holds an item** refreshes the steal grid instead of firing a request the host cannot resolve.
 - **A steal session left pending for more than five seconds** is unstuck, so the whole grid cannot stay unclickable for the rest of the match.
 
-It is deliberately conservative: a held click is kept for three seconds at most, it never invents an item or a target, and it never overrides the host — it only retries a legitimate click once the game is ready to accept it.
+It is deliberately conservative: a held click has no expiry and is retried for as long as the steal view is open or still opening, it never invents an item or a target, and it never overrides the host — it only retries a legitimate click once the game is ready to accept it.
 
 ### Using it
 
@@ -256,7 +256,7 @@ Install it on any player who cares about adrenaline working. Players without it 
 
 - **Client-side only.** It cannot help a steal on someone else's screen, and a player who has not installed it still gets the original lost-click bug.
 - **A workaround, not a rework.** The server still refuses requests made while another action is pending; the plugin simply waits and retries instead of letting the click die. If the game has already consumed the steal, or the item is gone from the grid, nothing can recover it.
-- **One held click, three seconds.** Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
+- **One held click, no timer.** A held click is not thrown away after a fixed number of seconds: it is sent once the steal view is live and nothing is in flight, and dropped only if that view has come and gone or the slot no longer holds an item. Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
 - **Multiplayer only.** The single-player adrenaline is a different code path and is not touched.
 - **Game updates.** It patches one method (`MPItemInteraction.StealItemAtIndex`). If a game update renames or reshapes it, the plugin logs `[patch] failed` and does nothing rather than misbehaving.
 
