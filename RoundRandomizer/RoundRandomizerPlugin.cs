@@ -29,7 +29,7 @@ namespace RoundRandomizer
     public class RoundRandomizerPlugin : BaseUnityPlugin
     {
         public const string Guid = "buckshot.roundrandomizer";
-        public const string PluginVersion = "0.2.1";
+        public const string PluginVersion = "0.2.2";
 
         internal static ManualLogSource L;
 
@@ -58,8 +58,9 @@ namespace RoundRandomizer
             ItemsMax = Config.Bind("Items", "ItemsMax", 5,
                 "Most items a player is told to grab in one item phase. The inventory holds eight.");
 
-            ShellsMin = Config.Bind("Shells", "ShellsMin", 4,
-                "Fewest shells loaded in one shotgun load.");
+            ShellsMin = Config.Bind("Shells", "ShellsMin", 2,
+                "Fewest shells loaded in one shotgun load. Two is the floor: every load keeps at " +
+                "least one live and one blank shell.");
             ShellsMax = Config.Bind("Shells", "ShellsMax", 10,
                 "Most shells loaded in one shotgun load. The loader has ten slots, so 10 is the ceiling.");
 

@@ -27,7 +27,7 @@ var verbose := true
 var overwrite_custom_loads := false
 var items_min := 1
 var items_max := 5
-var shells_min := 4
+var shells_min := 2
 var shells_max := 10
 var min_live_percent := 35
 var max_live_percent := 65
@@ -40,8 +40,8 @@ func default_config() -> Dictionary:
 	return {
 		"RoundRandomizer": {"Enabled": true, "Verbose": true, "OverwriteCustomLoads": false},
 		"RoundRandomizer.Items": {"ItemsMin": 1, "ItemsMax": 5},
-		"RoundRandomizer.Shells": {
-			"ShellsMin": 4,
+					"RoundRandomizer.Shells": {
+				"ShellsMin": 2,
 			"ShellsMax": 10,
 			"MinLivePercent": 35,
 			"MaxLivePercent": 65,
@@ -58,7 +58,7 @@ func setup(manager, config) -> void:
 	overwrite_custom_loads = cfg.get_value("RoundRandomizer", "OverwriteCustomLoads", false)
 	items_min = cfg.get_value("RoundRandomizer.Items", "ItemsMin", 1)
 	items_max = cfg.get_value("RoundRandomizer.Items", "ItemsMax", 5)
-	shells_min = cfg.get_value("RoundRandomizer.Shells", "ShellsMin", 4)
+	shells_min = cfg.get_value("RoundRandomizer.Shells", "ShellsMin", 2)
 	shells_max = cfg.get_value("RoundRandomizer.Shells", "ShellsMax", 10)
 	min_live_percent = cfg.get_value("RoundRandomizer.Shells", "MinLivePercent", 35)
 	max_live_percent = cfg.get_value("RoundRandomizer.Shells", "MaxLivePercent", 65)

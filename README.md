@@ -48,7 +48,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Auto-seat on reaching the lobby | `AutoFill` | `AutoSeat` (on by default) |
 | CPU cost of a bot | a whole extra game client inside the host process | a seat — no second client |
 | **Round Randomizer** | yes — pushes the numbers through the game's match-customization message | yes — writes the same numbers into the active match settings before the round rolls |
-| Same defaults (4–10 shells, 35–65% live, 30% lopsided, 1–5 items) | yes | yes |
+| Same defaults (2–10 shells, 35–65% live, 30% lopsided, 1–5 items) | yes | yes |
 | **Adrenaline Fix** | yes — **Highly Recommend**, every player who wants it | **not included**, and not needed — [why](#why-there-is-no-adrenaline-fix-on-steam) |
 | Settings file | `Content\BepInEx\config\buckshot.*.cfg` | `%APPDATA%\Godot\app_userdata\Buckshot Roulette\buckshot.mpe.cfg` |
 | Log | `Content\BepInEx\LogOutput.log` | `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` |
@@ -109,7 +109,7 @@ What that costs, in practice: an Xbox lobby needs everyone on the same game buil
    ```
    [bots] Bot Seats ready (host side): max 3, reserve 0, auto seat=true, enabled=true
    [brain] ready: think 1.2s, stuck-turn timeout 15s, enabled=true
-   [rr] ready: shells 4-10, live 35-65%, items 1-5, overwrite=false, enabled=true
+   [rr] ready: shells 2-10, live 35-65%, items 1-5, overwrite=false, enabled=true
    [mpe] Buckshot Multiplayer Essentials (Steam) ready - 3 mod(s) active
    ```
 
@@ -161,7 +161,7 @@ Verbose=true          ; log the brain's reasoning
 
 `mods/rr_round_randomizer.gd` · host side, no UI, nothing to press.
 
-The same plan, rolled the same way — 4–10 shells, 35–65% live, 30% of loads deliberately lopsided, 65% of exactly even splits nudged by one shell, 1–5 items per player — and delivered differently. On Xbox the numbers travel as the lobby's match-customization message; on Steam the host writes them into the active match settings before the round starts, and the game's own loader builds the load and ships the finished sequence to every peer. Either way, vanilla clients play it.
+The same plan, rolled the same way — 2–10 shells, 35–65% live, 30% of loads deliberately lopsided, 65% of exactly even splits nudged by one shell, 1–5 items per player — and delivered differently. On Xbox the numbers travel as the lobby's match-customization message; on Steam the host writes them into the active match settings before the round starts, and the game's own loader builds the load and ships the finished sequence to every peer. Either way, vanilla clients play it.
 
 Settings live under `[RoundRandomizer]` and `[RoundRandomizer.Shells]` / `[RoundRandomizer.Items]` in the same file, with the same keys and defaults as the Xbox edition, plus `OverwriteCustomLoads` (default `false`) which decides whether a load you configured by hand may be overwritten.
 
@@ -246,8 +246,8 @@ Loads every mod the way the game does (a script that fails to compile silently d
    [Info   :   BepInEx] Loading [Bot Seats 0.8.12]
    [Info   : Bot Seats] === BotSeats 0.8.12 ===
    [Info   : Bot Seats] [patch] 17 applied, 0 failed
-   [Info   :   BepInEx] Loading [Round Randomizer 0.2.1]
-   [Info   :Round Randomizer] [rr] shells 4-10, live 35-65%, lopsided 30%, items 1-5 per player, enabled=True
+   [Info   :   BepInEx] Loading [Round Randomizer 0.2.2]
+   [Info   :Round Randomizer] [rr] shells 2-10, live 35-65%, lopsided 30%, items 1-5 per player, enabled=True
    ```
 
    `17 applied, 0 failed` is a healthy Bot Seats load. A plugin that is missing from the log did not load at all, which almost always means BepInEx is not installed where the game starts from.
@@ -264,7 +264,7 @@ Per-plugin settings are created on first run in `Content\BepInEx\config\`, one `
 | `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
 | `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
 | `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
-| `RoundRandomizer-0.2.1.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
+| `RoundRandomizer-0.2.2.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
 
 Every archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations — extract, drag, play, with no config editing and nothing to enable. Apart from the all-in-one, no archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
 
@@ -351,7 +351,7 @@ That is the important part: nothing is patched on the receiving side and no clie
 
 Default behaviour, per load:
 
-- **4–10 shells**, in total.
+- **2–10 shells**, in total.
 - **35–65% of them live** — never all live, never all blank.
 - **30% of loads are visibly lopsided** (about a third live, or about a third blank), so the table cannot assume "roughly half" and count on autopilot.
 - **65% of exactly even splits** (3/3, 4/4, 5/5) are nudged by one shell, for the same reason.
@@ -382,7 +382,7 @@ If the second line ever says `vanilla random pair (the plan did not arrive befor
 | General | `Verbose` | `true` | Log the plan and the counts each peer loads with. |
 | Items | `ItemsMin` | `1` | Fewest items a player is told to grab per item phase. |
 | Items | `ItemsMax` | `5` | Most items per item phase. |
-| Shells | `ShellsMin` | `4` | Fewest shells in one load. |
+| Shells | `ShellsMin` | `2` | Fewest shells in one load. Two is the floor: a load keeps at least one live and one blank. |
 | Shells | `ShellsMax` | `10` | Most shells in one load — the loader has ten slots. |
 | Shells | `MinLivePercent` | `35` | Lowest share of live shells per load. |
 | Shells | `MaxLivePercent` | `65` | Highest share of live shells per load. |
@@ -563,7 +563,7 @@ For a private lobby with bots and a friend, on either edition:
 1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or run `install-steam.bat` (Steam).
 2. Xbox only: install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
 3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox) or `AutoSeat = true` (Steam, already the default).
-4. Leave Round Randomizer at its defaults; the 4–10 shell, 35–65% live spread is what the bots reason about best.
+4. Leave Round Randomizer at its defaults; the 2–10 shell, 35–65% live spread is what the bots reason about best.
 5. Host, invite, start.
 
 ## Notes

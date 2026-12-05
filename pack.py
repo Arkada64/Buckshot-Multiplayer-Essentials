@@ -10,8 +10,10 @@ BepInEx placed inside Content. Every archive unpacks straight into Content:
 
     dist/AdrenalineFix-0.1.1.zip            BepInEx/plugins/AdrenalineFix.dll + README.txt
     dist/BotSeats-0.8.12.zip                BepInEx/plugins/BotSeats.dll + README.txt
-    dist/RoundRandomizer-0.2.1.zip          BepInEx/plugins/RoundRandomizer.dll + README.txt
+    dist/RoundRandomizer-0.2.2.zip          BepInEx/plugins/RoundRandomizer.dll + README.txt
     dist/BepInEx-5.4.23.5-x64-GamePass.zip  the unmodified loader + licenses
+    dist/Buckshot-Multiplayer-Essentials-All-In-One.zip
+                                            the loader and all three plugins together
 
 No plugin archive contains another plugin, a config file or the game's files.
 Archives are written with fixed timestamps, so the same DLLs always produce
@@ -137,7 +139,7 @@ BODY = {
         "  BepInEx\\config\\buckshot.roundrandomizer.cfg, created on first run:\n"
         "      [General]  Enabled = true, Verbose\n"
         "      [Items]    ItemsMin = 1, ItemsMax = 5\n"
-        "      [Shells]   ShellsMin = 4, ShellsMax = 10, MinLivePercent = 35,\n"
+        "      [Shells]   ShellsMin = 2, ShellsMax = 10, MinLivePercent = 35,\n"
         "                 MaxLivePercent = 65, AvoidEvenSplitPercent = 65,\n"
         "                 LopsidedPercent = 30\n"
         "  Verbose = true writes every rolled plan to the log with an [rr] prefix.\n"
