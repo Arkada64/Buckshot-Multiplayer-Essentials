@@ -1,7 +1,7 @@
 extends Node
 
 # ============================================================================
-# Round Randomizer - Steam (Godot 4.1) port of RoundRandomizer 0.2.1
+# Round Randomizer - Steam (Godot 4.1) port of RoundRandomizer 0.2.2
 #
 # Unity original: rewrote MPMatchCustomizationSetting at round start and pushed
 # it to the table over the game's own match-customization RPC.
