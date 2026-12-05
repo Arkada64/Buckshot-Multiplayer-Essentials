@@ -6,12 +6,18 @@ The mod exists in **two editions, one per build of the game**. They are not inte
 
 | I play the… | Edition | What you install | Start at |
 | --- | --- | --- | --- |
-| **Steam** version (`steamapps\common\Buckshot Roulette`) | **Steam edition** — Godot 4 / GDScript | one patched copy of the exe, then plain `.gd` mod files | [Steam edition](#steam-edition) |
+| **Steam** version (`steamapps\common\Buckshot Roulette`) | **Steam edition** — Godot 4 / GDScript · **Experimental / Untested** | the patched build installed in place, then plain `.gd` mod files | [Steam edition](#steam-edition) |
 | **Xbox app / PC Game Pass** version (`C:\XboxGames\Buckshot Roulette`) | **Xbox edition** — Unity 6 / Photon Fusion | BepInEx 5 plus three DLLs | [Xbox edition](#xbox-edition) |
 
 Not sure which: look at the folder the game is installed in. `steamapps\common\Buckshot Roulette` is Steam; `C:\XboxGames\Buckshot Roulette\Content` is the Microsoft Store / Game Pass build. The two builds are unrelated under the hood, so a DLL from this repository does nothing at all on Steam, and a Steam mod file does nothing on Xbox.
 
-Everything here is **multiplayer only**, and everything is **host side**: the host installs and runs the mod, and players who join — modded or completely vanilla — need nothing. Nothing is sent to a server you do not control, nothing phones home, and nothing is written into the game's own files on Steam (the patched executable is a separate copy).
+Everything here is **multiplayer only**, and everything is **host side**: the host installs and runs the mod, and players who join — modded or completely vanilla — need nothing. Nothing is sent to a server you do not control, nothing phones home, and nothing outside the game's own executable is ever touched.
+
+> ### ⚠️ Steam edition: Experimental / Untested
+>
+> The Steam port is complete and unit-tested, but it has **not yet been played through real lobbies**. Lobby seating, bot turns and the randomizer inside a live match are unverified in play, and behaviour can still change between releases.
+>
+> Treat it as experimental, keep the original executable backed up (the installer does that for you, and `restore-steam.bat` undoes everything), and expect rough edges. **The Xbox edition is the stable one.**
 
 ---
 
@@ -19,10 +25,11 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 
 |  | Xbox / PC Game Pass edition | Steam edition |
 | --- | --- | --- |
+| Status | stable | **Experimental / Untested** |
 | Game build | Unity 6 (`6000.2.x`), Mono, Photon Fusion | Godot 4.1.1, GDScript |
 | How the mod gets in | BepInEx 5.4.23 x64 loader; plugins patch the game's methods at runtime | one patched **copy** of the exe; mods are plain `.gd` files read at launch |
-| Install effort | extract BepInEx, drop in DLLs | run the build once, then launch the patched copy |
-| Files touched | none of the game's | none of the game's — only the patched copy, never `Buckshot Roulette.exe` |
+| Install effort | extract BepInEx, drop in DLLs | build once, install once, then Play in Steam |
+| Files touched | none of the game's | the game's own exe is replaced in place; the original is kept beside it and `restore-steam.bat` undoes it |
 | Editing a mod | rebuild the DLL | edit a text file, restart the game |
 | Source in this repo | `BotSeats/`, `RoundRandomizer/`, `AdrenalineFix/` | `steam-port/` |
 | Ready-built download | yes — archives in `dist/` (built by `pack.sh`) | no — see [why](#why-the-steam-edition-has-no-download) |
@@ -65,9 +72,9 @@ What that costs, in practice: an Xbox lobby needs everyone on the same game buil
 ---
 
 <a id="steam-edition"></a>
-# Steam edition
+# Steam edition — Experimental / Untested
 
-**Godot 4.1 / GDScript.** One patched copy of the executable, then plain `.gd` mod files. Source, build script and technical notes are in [`steam-port/`](steam-port); the engine-level detail (pack layout, packet gates, why each mapping was chosen) is in [`steam-port/PORTING-NOTES.md`](steam-port/PORTING-NOTES.md).
+**Godot 4.1 / GDScript.** One patched copy of the executable, then plain `.gd` mod files. **Experimental and untested in live lobbies:** it compiles, boots and passes its unit suites, but no real match has been played on it yet. Source, build script and technical notes are in [`steam-port/`](steam-port); the engine-level detail (pack layout, packet gates, why each mapping was chosen) is in [`steam-port/PORTING-NOTES.md`](steam-port/PORTING-NOTES.md).
 
 ## Install
 
@@ -86,12 +93,16 @@ What that costs, in practice: an Xbox lobby needs everyone on the same game buil
    ```bash
    GAME="/c/Program Files (x86)/Steam/steamapps/common/Buckshot Roulette/Buckshot Roulette_windows" ./build.sh
    ```
-3. **Install and launch it.** `./run-modded.bat` copies the patched exe into the game folder as `Buckshot Roulette Modded.exe` and starts it. Launch that instead of the Steam entry point from now on.
+3. **Install it so Steam's Play button loads the mods.** Steam launches the game's own executable, so `install-steam.bat` puts the patched build in its place and keeps the untouched original beside it as `Buckshot Roulette (vanilla).exe`:
 
-   ```bash
+   ```bat
    cd steam-port
-   ./run-modded.bat
+   install-steam.bat
    ```
+
+   From then on, pressing **Play** in Steam launches the modded build — no second shortcut, no exe to remember. Nothing is deleted: `restore-steam.bat` puts the original back, Steam's *verify integrity of game files* does the same, and a game update replaces the patched exe with a fresh original (so the mods stop loading until you run the installer again — which is why the backup is kept).
+
+   `run-modded.bat` does the same install and then starts the game, for when you are not going through Steam.
 
 4. **Check it loaded.** `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` should end with:
 
@@ -164,7 +175,7 @@ The patched executable *is* the game: the data pack is inside `Buckshot Roulette
 
 ## Limits of the Steam edition
 
-- **The patched copy is a copy.** Launching the game from Steam is still vanilla, and that is intentional.
+- **It is still a copy.** Steam Play loads the mods only while the patched build is installed in place; `restore-steam.bat` (or a Steam file verification, or a game update) puts the original back.
 - **Bots are simulated by the host.** If the host leaves, they leave with it; there is no per-bot CPU cost, but there is no per-bot client either.
 - **Bots are not in the in-game player tab** (see above). They are in the lobby list and at the table.
 - **Host only.** Clients cannot add bots to someone else's lobby.
@@ -549,7 +560,7 @@ If you install Bot Seats or Round Randomizer on a client, it does nothing there:
 
 For a private lobby with bots and a friend, on either edition:
 
-1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or the patched copy (Steam).
+1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or run `install-steam.bat` (Steam).
 2. Xbox only: install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
 3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox) or `AutoSeat = true` (Steam, already the default).
 4. Leave Round Randomizer at its defaults; the 4–10 shell, 35–65% live spread is what the bots reason about best.
@@ -558,6 +569,6 @@ For a private lobby with bots and a friend, on either edition:
 ## Notes
 
 - **Xbox edition** tested against the Microsoft Store build as of late 2026: Unity 6 (`6000.2.x`), Photon Fusion, BepInEx 5.4.23.5.
-- **Steam edition** targets the Godot 4.1.1 build currently on Steam (appid 2835570), and is newer than the Xbox edition: the port is complete and unit-tested, but it has had far less time in live lobbies. `mpe.log` is the fastest way to report anything odd.
+- **Steam edition** targets the Godot 4.1.1 build currently on Steam (appid 2835570) and is **Experimental / Untested**: complete, unit-tested and boot-tested, but still to be played through real lobbies. `mpe.log` is the fastest way to report anything odd.
 - Not affiliated with the game's developers or publishers. Use at your own risk, in private lobbies.
 - No game assets, game code or decompiled assemblies are distributed here. The Steam edition's build script patches a copy of your own executable and writes it next to itself.

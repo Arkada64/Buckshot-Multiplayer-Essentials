@@ -16,7 +16,13 @@ cd "$(dirname "$0")"
 
 PYTHON="${PYTHON:-python}"
 GAME="${GAME:-../Buckshot Roulette_windows}"
+# After install-steam.bat the game's own exe IS the patched build, so patch from
+# the untouched original kept beside it instead of patching a patched pack.
+VANILLA="$GAME/Buckshot Roulette (vanilla).exe"
 EXE="$GAME/Buckshot Roulette.exe"
+if [ -f "$VANILLA" ]; then
+    EXE="$VANILLA"
+fi
 OUT="build/BuckshotRoulette-modded.exe"
 
 if [ ! -f "$EXE" ]; then
@@ -44,4 +50,5 @@ echo "built -> $OUT"
 echo "mods are loaded at launch from:"
 echo "  <game>/mods/*.gd"
 echo "  <game>/../steam-port/mods/*.gd"
-echo "Run ./run-modded.bat (or build.sh's twin on Windows) to install and start it."
+echo "Install it into Steam's Play button with ./install-steam.bat"
+echo "(run-modded.bat does the same install and starts the game)."
