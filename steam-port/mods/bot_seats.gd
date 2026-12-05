@@ -80,6 +80,9 @@ var _rng := RandomNumberGenerator.new()
 var _layer : CanvasLayer = null
 var _button : Button = null
 var _button_label := ""
+# "shown", or why it is not: logged once per state so "there is no button" is
+# always answerable from mpe.log.
+var _ui_state := ""
 
 # --- seat bookkeeping ------------------------------------------------------
 # _known_ids is every fake id this session has minted (so a leftover member row
@@ -128,7 +131,7 @@ func setup(manager, config) -> void:
 
 func tick() -> void:
 	if !enabled:
-		_hide_button()
+		_hide_button("bots are disabled in buckshot.mpe.cfg")
 		return
 	if mpe.intermediary == null:
 		_reset_match()
@@ -148,7 +151,7 @@ func _lobby_tick() -> void:
 	var steam = mpe.steam_node()
 	var ui = mpe.lobby_ui()
 	if steam == null or ui == null:
-		_hide_button()
+		_hide_button("no lobby UI yet (steam %s, ui %s)" % [str(steam != null), str(ui != null)])
 		var now = _now()
 		if _away_since < 0.0:
 			_away_since = now
@@ -158,12 +161,12 @@ func _lobby_tick() -> void:
 	_away_since = -1.0
 
 	if int(steam.get("LOBBY_ID")) == 0:
-		_hide_button()
+		_hide_button("not in a Steam lobby")
 		_forget_table()
 		return
 
 	if mpe.get_steam_id() != mpe.get_host_id():
-		_hide_button()
+		_hide_button("this player is not the host (%d, host %d)" % [mpe.get_steam_id(), mpe.get_host_id()])
 		return
 
 	if auto_seat and !_wanted and _bot_ids.is_empty():
@@ -185,10 +188,21 @@ func _show_button() -> void:
 	if _button != null and _button_label != label:
 		_button.text = label
 		_button_label = label
+	_set_ui_state("shown as %s" % label)
 
-func _hide_button() -> void:
+# state is "shown …", or the reason it is hidden. Logged on change only, so the
+# mod can explain a missing button without filling the log.
+func _set_ui_state(state : String) -> void:
+	if state == _ui_state:
+		return
+	_ui_state = state
+	mpe.flog("[lobby] bot button %s" % state)
+
+func _hide_button(reason : String = "") -> void:
 	if _layer != null:
 		_layer.visible = false
+	if reason != "":
+		_set_ui_state("hidden - %s" % reason)
 
 func _build_button() -> void:
 	_layer = CanvasLayer.new()
