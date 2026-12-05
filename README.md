@@ -32,7 +32,8 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Files touched | none of the game's | the game's own exe is replaced in place; the original is kept beside it and `restore-steam.bat` undoes it |
 | Editing a mod | rebuild the DLL | edit a text file, restart the game |
 | Source in this repo | `BotSeats/`, `RoundRandomizer/`, `AdrenalineFix/` | `steam-port/` |
-| Ready-built download | yes — archives in `dist/` (built by `pack.sh`) | no — see [why](#why-the-steam-edition-has-no-download) |
+| Ready-built download | yes — archives in `dist/` (built by `pack.sh`) | yes — installer only, no game data (see [the download](#the-download)) |
+| Picking which mods to install | drop in the DLLs you want | a menu in `Install.bat`: bots, randomizer, or both |
 
 ## What each edition has
 
@@ -78,33 +79,27 @@ What that costs, in practice: an Xbox lobby needs everyone on the same game buil
 
 ## Install
 
-1. **Close the game.**
-2. **Build the patched copy once.** From the repository root:
+**From the download.** Extract the archive anywhere and run `Install.bat` (double-click). It finds the game through your Steam library folders, asks which mods you want — **bots**, **Round Randomizer**, or **both** — copies them into `<game>\mods`, and installs the loader into your own `Buckshot Roulette.exe`. Then press **Play** in Steam. `Uninstall.bat` puts everything back, and running `Install.bat` again is how you change your mind about which mods you have.
 
-   ```bash
-   cd steam-port
-   ./build.sh
-   ```
+**From this repository.** The same installer, run from the source:
 
-   That reads your installed `Buckshot Roulette.exe`, rebuilds its data pack with the mod loader spliced in at the same offset, and writes `steam-port/build/BuckshotRoulette-modded.exe`. The original executable is only ever read. `./build.sh` also prints a verification line — `verified 3572 entries byte for byte` — which means every packed file except the loader is identical to the one you started with.
+```bat
+cd steam-port
+Install.bat
+```
 
-   It looks for the game one level up. If this repository lives somewhere else, point it at your install:
+Or build and inspect the patched executable first:
 
-   ```bash
-   GAME="/c/Program Files (x86)/Steam/steamapps/common/Buckshot Roulette/Buckshot Roulette_windows" ./build.sh
-   ```
-3. **Install it so Steam's Play button loads the mods.** Steam launches the game's own executable, so `install-steam.bat` puts the patched build in its place and keeps the untouched original beside it as `Buckshot Roulette (vanilla).exe`:
+```bash
+cd steam-port
+./build.sh
+```
 
-   ```bat
-   cd steam-port
-   install-steam.bat
-   ```
+`./build.sh` reads the untouched original (`Buckshot Roulette (vanilla).exe` once the installer has kept one, otherwise the game's own exe), rebuilds its data pack with the loader spliced in at the same offset, and prints `verified 3572 entries byte for byte`: every packed file except the loader is identical to the one you started with. It looks for the game one level up; point it elsewhere with `GAME=".../Buckshot Roulette_windows" ./build.sh`.
 
-   From then on, pressing **Play** in Steam launches the modded build — no second shortcut, no exe to remember. Nothing is deleted: `restore-steam.bat` puts the original back, Steam's *verify integrity of game files* does the same, and a game update replaces the patched exe with a fresh original (so the mods stop loading until you run the installer again — which is why the backup is kept).
+**What it touches.** Steam launches the game's own executable, so the patched build is installed under that name and the original is kept beside it as `Buckshot Roulette (vanilla).exe`. Nothing is deleted, nothing is registered anywhere, and a Steam *verify integrity of game files* — or a game update — puts the original back, so the mods stop loading until `Install.bat` is run again. The installer hashes every entry of the result against your original before it replaces anything, and refuses to continue if one differs.
 
-   `run-modded.bat` does the same install and then starts the game, for when you are not going through Steam.
-
-4. **Check it loaded.** `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` should end with:
+**Check it loaded.** `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` should end with:
 
    ```
    [bots] Bot Seats ready (host side): max 3, reserve 0, auto seat=true, enabled=true
@@ -169,13 +164,27 @@ Settings live under `[RoundRandomizer]` and `[RoundRandomizer.Shells]` / `[Round
 
 Because the bug is not there. On Xbox the steal grid accepts clicks while the action that started the adrenaline is still pending, and a click in that window is dropped; `AdrenalineFix` holds and replays it. The Steam build's interaction manager sends the steal request immediately, with no pending action in front of it, so the click always lands. Nothing to hold, nothing to replay — so nothing was ported.
 
-## Why the Steam edition has no download
+<a id="the-download"></a>
+## The download, and why there is no exe in it
 
-The patched executable *is* the game: the data pack is inside `Buckshot Roulette.exe`, so a patched copy is a redistributable copy of the game's data. It cannot be uploaded and it should not be passed around. Build it from your own install with `./build.sh` — it takes seconds and the script refuses to write into the original executable.
+The archive is about 40 KB and holds the whole thing:
+
+```
+Install.bat                 what you run
+Uninstall.bat               what undoes it
+README.txt
+mods\*.gd                   the mods, as plain GDScript
+overlay\scripts\Steam.gd    the loader that goes into the game
+tools\install.ps1           the installer, as plain PowerShell
+```
+
+`./tools/make-dist.sh` rebuilds it from this repository (into `dist/`, ignored by git).
+
+There is no executable in it, nothing packed or obfuscated, nothing downloaded at install time and no network access at all: the installer reads your own game, rebuilds the pack in `%TEMP%`, hashes all 3572 entries against your original and only then writes the result. A patched exe could not be shipped anyway — it would be ~800 MB of the game's own data. A compiled patcher would be the alternative, and that means handing people an unsigned binary whose only job is rewriting game executables, which is exactly the shape a scanner should be suspicious of. Plain text that does the same work in the open, and stops dead when the result does not match, is both the honest option and the one with nothing to flag.
 
 ## Limits of the Steam edition
 
-- **It is still a copy.** Steam Play loads the mods only while the patched build is installed in place; `restore-steam.bat` (or a Steam file verification, or a game update) puts the original back.
+- **It is still a copy.** Steam Play loads the mods only while the patched build is installed in place; `Uninstall.bat` (or a Steam file verification, or a game update) puts the original back.
 - **Bots are simulated by the host.** If the host leaves, they leave with it; there is no per-bot CPU cost, but there is no per-bot client either.
 - **Bots are not in the in-game player tab** (see above). They are in the lobby list and at the table.
 - **Host only.** Clients cannot add bots to someone else's lobby.
