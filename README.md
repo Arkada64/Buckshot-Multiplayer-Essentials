@@ -20,9 +20,26 @@ Everything here is **multiplayer only** (except the single-player game itself, w
 | --- | --- | --- | --- |
 | **Bot Seats** (`BotSeats.dll`) | 0.8.12 | Adds computer-controlled players to empty seats in a host's lobby | Host only |
 | **Round Randomizer** (`RoundRandomizer.dll`) | 0.2.1 | Randomizes shells per load and items per player, for every peer | Host only |
-| **Adrenaline Fix** (`AdrenalineFix.dll`) | 0.1.1 | Makes the adrenaline steal grid accept clicks reliably | Every player who wants the fix |
+| **Adrenaline Fix** (`AdrenalineFix.dll`) | 0.1.1 | Makes the adrenaline steal grid accept clicks reliably — **Highly Recommend** | Every player who wants the fix |
 
 Ready-built DLLs are in [`plugins/`](plugins). Source for each is in its own folder, with the build script at the repository root.
+
+### Ready-to-upload packages
+
+`./pack.sh` (or `python pack.py`) turns the DLLs in `plugins/` into the archives in `dist/` — one per plugin, plus the loader as its own file, so a player downloads only what they need:
+
+| Archive | Contains | Take it if |
+| --- | --- | --- |
+| `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
+| `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
+| `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
+| `RoundRandomizer-0.2.1.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
+
+Each archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations. No archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
+
+The loader archive ships `LICENSE-BepInEx.txt` and `THIRD-PARTY-NOTICES.txt` because BepInEx 5 is MIT licensed: the copyright notice has to travel with the binaries, and the binaries here are the official release, unmodified. That is also why bundling it is allowed at all.
+
+The archives are build output, not repository content — `dist/` is ignored by git.
 
 ---
 
@@ -92,7 +109,7 @@ Nothing here requires every player to install anything. That was a deliberate de
 | --- | --- | --- | --- |
 | Bot Seats | **Required** | Nothing | Fully supported — bots are ordinary network clients |
 | Round Randomizer | **Required** | Nothing | Fully supported — they receive the numbers through the game's own settings message |
-| Adrenaline Fix | Optional | Only players who want it | Fully supported — they simply keep the original bug |
+| Adrenaline Fix | Optional | **Highly Recommend** for every player | Fully supported — they simply keep the original bug |
 
 If you install Bot Seats or Round Randomizer on a client, it does nothing there: both refuse to run unless the local process is the host. That is safe, just pointless.
 
@@ -232,7 +249,7 @@ Values are clamped to sane ranges: 2–10 shells, 0–7 items, at least one live
 
 ## Adrenaline Fix
 
-`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made.
+`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made. **Highly Recommend.**
 
 ### What it does
 
@@ -250,7 +267,7 @@ It is deliberately conservative: a held click has no expiry and is retried for a
 
 Install it and play. There is no button, no hotkey and no config file. It applies on your own client only, to your own steal; other players see your steal exactly as they would normally.
 
-Install it on any player who cares about adrenaline working. Players without it keep the original behaviour, which is harmless to everyone else.
+Install it on any player who cares about adrenaline working — **Highly Recommend**. Players without it keep the original behaviour, which is harmless to everyone else.
 
 ### Limitations
 
@@ -328,6 +345,7 @@ C:\XboxGames\Buckshot Roulette\
   Content\
   modding\            <- this repository
     build.sh
+    pack.sh
     BotSeats\
     RoundRandomizer\
     AdrenalineFix\
@@ -341,6 +359,8 @@ C:\XboxGames\Buckshot Roulette\
 ```
 
 That builds each project in Release, copies the DLLs into `plugins/`, and installs them into `Content\BepInEx\plugins\` if the game is there.
+
+**Packaging for upload (optional).** `./pack.sh` builds the archives in `dist/` from the DLLs in `plugins/` — one per plugin, plus the loader copied from your own BepInEx install. It needs Python 3; `GAME_DIR` and `PYTHON` behave as they do for `build.sh`.
 
 **If the repository lives somewhere else**, point the build at the game:
 
