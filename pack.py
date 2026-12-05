@@ -45,9 +45,12 @@ PLUGIN_README = """{title}{label}
 
   Version {version}
   Buckshot Roulette - Microsoft Store / PC Game Pass build (Unity 6)
+  Xbox edition of Buckshot Multiplayer Essentials
 
-This is for the PC Game Pass build only. The Steam release is a different
-(Godot) game and does not use this plugin or BepInEx at all.
+These files are for the Xbox / PC Game Pass build only. The Steam release is a
+different game on a different engine, where a BepInEx DLL does nothing at all;
+the same mods exist for Steam as source in the repository, not as a download,
+because that edition patches the game's own executable.
 
 WHO INSTALLS IT
 {who}
@@ -58,6 +61,9 @@ REQUIREMENTS
   * BepInEx 5.4.23 x64 (Mono). If the game folder has no BepInEx folder yet,
     download "BepInEx 5 (x64) for the PC Game Pass build" from the same page
     first. BepInEx 6 is not supported.
+  * Everyone in the lobby on the same game version. An update can change the
+    methods these plugins patch; a plugin that no longer matches logs
+    [patch] failed and does nothing rather than misbehaving.
 
 INSTALL
   1. Close the game.
@@ -170,7 +176,9 @@ BODY = {
         "  * Client-side only. It cannot fix a steal on someone else's screen.\n"
         "  * It retries a legitimate click; it does not rework the server rule that\n"
         "    refuses requests while another action is pending.\n"
-        "  * Multiplayer only; single-player adrenaline is a different code path."
+        "  * Multiplayer only; single-player adrenaline is a different code path.\n"
+        "  * Xbox only. The Steam build sends the steal immediately, so the click is\n"
+        "    never dropped there and there is nothing to fix."
     ),
 }
 
@@ -202,9 +210,10 @@ INSTALL
      BepInEx\\LogOutput.log, and writes its banner into the log.
   5. Copy plugin DLLs into Content\\BepInEx\\plugins and start the game again.
 
-NOT THE STEAM BUILD
-  The Steam release of Buckshot Roulette is a different (Godot) game and does
-  not use BepInEx at all.
+XBOX EDITION ONLY
+  The Steam release of Buckshot Roulette is a different game on a different
+  engine and does not use BepInEx at all, so this loader is for the Microsoft
+  Store / PC Game Pass build only.
 
 LICENSING
   BepInEx 5 is MIT licensed. LICENSE-BepInEx.txt is the project's licence text,
@@ -226,8 +235,9 @@ ALLINONE_README = """Buckshot Multiplayer Essentials - all in one
     Bot Seats {BotSeats}
     Round Randomizer {RoundRandomizer}
 
-This is for the PC Game Pass build only. The Steam release is a different
-(Godot) game and does not use BepInEx at all.
+This is the Xbox edition, for the PC Game Pass build only. The Steam release is
+a different game on a different engine, and these DLLs do nothing there; the
+Steam edition exists as source in the repository, not as a download.
 
 Everything is already in this folder: the loader and all three plugins.
 

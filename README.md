@@ -424,7 +424,7 @@ This plugin fixes the interaction instead of the timing:
 - **A click on a slot that no longer holds an item** refreshes the steal grid instead of firing a request the host cannot resolve.
 - **A steal session left pending for more than five seconds** is unstuck, so the whole grid cannot stay unclickable for the rest of the match.
 
-It is deliberately conservative: a held click is kept for three seconds at most, it never invents an item or a target, and it never overrides the host — it only retries a legitimate click once the game is ready to accept it.
+It is deliberately conservative: a held click is retried as soon as the game can accept it, is dropped if the item has left the grid, never invents an item or a target, and never overrides the host — it only retries a legitimate click once the game is ready to accept it.
 
 ### Using it
 
@@ -436,7 +436,7 @@ Install it on any player who cares about adrenaline working. Players without it 
 
 - **Client-side only.** It cannot help a steal on someone else's screen, and a player who has not installed it still gets the original lost-click bug.
 - **A workaround, not a rework.** The server still refuses requests made while another action is pending; the plugin simply waits and retries instead of letting the click die. If the game has already consumed the steal, or the item is gone from the grid, nothing can recover it.
-- **One held click, three seconds.** Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
+- **One held click at a time.** Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
 - **Multiplayer only.** The single-player adrenaline is a different code path and is not touched.
 - **Game updates.** It patches one method (`MPItemInteraction.StealItemAtIndex`). If a game update renames or reshapes it, the plugin logs `[patch] failed` and does nothing rather than misbehaving.
 
