@@ -21,6 +21,8 @@ class FakeMind:
 	var known := false
 	var known_type := "blank"
 	var phone_tells := true
+	var items_used_this_turn := 0
+	var beers_used_this_turn := 0
 
 	func live_left() -> int: return live
 	func blank_left() -> int: return blank
@@ -35,6 +37,57 @@ class FakeMind:
 	func phone_would_tell(_shells : int) -> bool: return phone_tells
 	func summary() -> String: return "fake"
 	func begin_turn() -> void: pass
+	func learn_top(_type : String) -> void: pass
+	func learn_position(_index : int, _type : String) -> void: pass
+
+# --- stands-in for the live host, so the packets the brain builds can be read ---
+
+# A seat, and a game state, with the handful of properties the brain reads. Both
+# are Nodes so the brain's gs.get(...) / props.get(...) take the engine's own
+# lookup instead of a hand-written get().
+class StubSeat extends Node:
+	var socket_number := 0
+	var user_name := "Bot"
+	var health_current := 2
+	var health_on_round_start := 2
+	var is_jammed := false
+	var is_stealing_item := false
+	var state_manager = null
+
+class StubGameState extends Node:
+	var MAIN_inventory_by_socket := []
+	var MAIN_active_sequence_dict := {"sequence_in_shotgun": ["blank", "live"]}
+	var MAIN_barrel_sawed_off := false
+
+	# Nothing is invalid here: the item rules are covered by test_choose_item.
+	func GetPropertyInvalidItems(_props) -> Array:
+		var invalid := []
+		for i in range(12):
+			invalid.append(false)
+		return invalid
+
+# The manager: whatever the brain sends is recorded, so a packet can be checked
+# against what MP_PacketVerification demands of it.
+class StubManager extends Node:
+	var game_state = null
+	var sent := []
+	var _seats := []
+
+	func seats() -> Array:
+		return _seats
+
+	func properties_of_socket(socket : int):
+		for p in _seats:
+			if int(p.socket_number) == socket:
+				return p
+		return null
+
+	func request(alias : String, packet_id : int, extra : Dictionary) -> bool:
+		sent.append({"alias": alias, "id": packet_id, "extra": extra})
+		return true
+
+	func flog(_text : String) -> void:
+		pass
 
 const HANDSaw := 1
 const MAGNIFIER := 2
@@ -69,6 +122,7 @@ func _init() -> void:
 	test_next_player_dangerous()
 	test_choose_item()
 	test_glance_seconds()
+	test_request_shape()
 
 	print("")
 	print("%d checks, %d failure(s)" % [checks, failures])
@@ -351,3 +405,44 @@ func test_choose_item() -> void:
 
 	check(pick_item([], blind, gs, table, 0) == -1, "an empty case asks for nothing")
 	check(pick_item([MEDICINE], blind, gs, table, 0) == -1, "medicine is not in this build and is never spent")
+
+# --- the packets themselves -------------------------------------------------
+
+# VerifyPacket looks a request's seat up by sent_from_socket and returns {} when
+# it is missing, so a request without one is dropped before the game sees it and
+# the action never happens. That is how bots came to never spend an item.
+func test_request_shape() -> void:
+	var manager = StubManager.new()
+	var gs = StubGameState.new()
+	var me = StubSeat.new()
+	me.socket_number = 0
+	var them = StubSeat.new()
+	them.socket_number = 1
+	gs.MAIN_inventory_by_socket = [[{"item_id": INVERTER}], [{"item_id": MAGNIFIER}], [], []]
+	manager.game_state = gs
+	manager._seats = [me, them]
+	brain.mpe = manager
+	brain._turn_budget[0] = 2
+
+	var m = mind(1, 1, true, "blank")
+	check(brain._try_use_item(me, 0, m, 0.0), "a bot holding an inverter with a known blank spends it")
+	check(manager.sent.size() == 1, "the item use is one request")
+	if manager.sent.size() > 0:
+		var extra = manager.sent[0]["extra"]
+		check(int(manager.sent[0]["id"]) == 22, "the item use goes out as an interact with item request")
+		check(extra.has("sent_from_socket") and int(extra["sent_from_socket"]) == 0,
+			"the item request names the seat that is acting")
+		check(int(extra["local_grid_index"]) == 0 and int(extra["item_id"]) == INVERTER,
+			"the item request names the slot and the item")
+		check(extra["stealing_item"] == false, "using its own item is not a steal")
+
+	manager.sent.clear()
+	var steal = brain._send_steal(me, 0, m, {"victim": 1, "grid": 0, "type": MAGNIFIER}, 0.0)
+	check(steal, "an adrenaline turns into a steal of a live item")
+	if manager.sent.size() > 0:
+		var steal_extra = manager.sent[0]["extra"]
+		check(steal_extra.has("sent_from_socket") and int(steal_extra["sent_from_socket"]) == 0,
+			"the steal request names the seat that is acting")
+		check(int(steal_extra["item_socket_number"]) == 1 and int(steal_extra["item_id"]) == MAGNIFIER,
+			"the steal request names the victim, its slot and the item")
+		check(steal_extra["stealing_item"] == true, "a steal is flagged as one")

@@ -92,7 +92,11 @@ var _last_health := {}
 var _last_turn_socket := -999
 var _turn_started_at := 0.0
 var _turn_seen_at := 0.0
-var _last_target_socket := -1
+# The seat each bot shot at last, keyed by the shooter. This used to be one value
+# for the whole table, which let every bot add its "press the advantage" bonus to
+# whoever anybody had just shot - a dogpile that reads as the bots ganging up on
+# one player.
+var _last_shot_target := {}
 var _adrenaline_broken := false
 
 # Why each seat is waiting and since when: [reason, since], plus whether that
@@ -277,7 +281,7 @@ func _reset() -> void:
 	_last_top = ""
 	_last_health.clear()
 	_last_turn_socket = -999
-	_last_target_socket = -1
+	_last_shot_target.clear()
 	_adrenaline_broken = false
 
 func _watch_load(gs, gun, now : float) -> void:
@@ -585,7 +589,11 @@ func _try_use_item(props, socket : int, mind, now : float) -> bool:
 			_log("%s boots the jammer for seat %d (score %.1f)" % [
 				str(props.get("user_name")), int(jam["target"]), float(jam["score"])])
 
+	# sent_from_socket is what the verifier looks the seat up by; without it
+	# VerifyPacket drops the request before the game ever sees the item, so every
+	# item use was silently refused.
 	var sent = mpe.request("interact with item request", 22, {
+		"sent_from_socket": socket,
 		"item_socket_number": socket,
 		"local_grid_index": int(choice["grid"]),
 		"item_id": item_id,
@@ -671,6 +679,7 @@ func _send_steal(props, socket : int, mind, steal : Dictionary, now : float) -> 
 		str(props.get("user_name")), type, victim, grid])
 
 	var sent = mpe.request("interact with item request", 22, {
+		"sent_from_socket": socket,
 		"item_socket_number": victim,
 		"local_grid_index": grid,
 		"item_id": type,
@@ -792,6 +801,9 @@ func pick_opponent(players : Array, socket : int) -> int:
 	var best_score := -1.0e30
 	var now = _now()
 	var press = randf() < 0.35
+	# This bot's own last target, so one bot pressing an advantage does not
+	# recruit the rest of the table onto the same seat.
+	var last = int(_last_shot_target.get(socket, -1))
 
 	for entry in players:
 		var other = int(entry["socket"])
@@ -808,9 +820,9 @@ func pick_opponent(players : Array, socket : int) -> int:
 			+ randf() * 0.6
 
 		if press:
-			# Finish what is already bleeding, including a seat somebody else
-			# (bot or human) shot a moment ago.
-			if other == _last_target_socket:
+			# Finish what this bot is already bleeding, including a seat somebody
+			# else (bot or human) shot a moment ago.
+			if other == last:
 				score += 2.4
 			if wounded:
 				score += 1.8
@@ -819,7 +831,7 @@ func pick_opponent(players : Array, socket : int) -> int:
 		else:
 			# Otherwise keep the table honest: damage goes where it has not gone.
 			score -= hits * 1.5
-			if other == _last_target_socket:
+			if other == last:
 				score -= 1.25
 			if wounded:
 				score += 0.4
@@ -1140,7 +1152,7 @@ func _note_shot_fired(socket : int, target : int) -> void:
 	if target == socket:
 		return
 	_hits_on[target] = int(_hits_on.get(target, 0)) + 1
-	_last_target_socket = target
+	_last_shot_target[socket] = target
 
 func _pickup(socket : int, now : float) -> void:
 	mpe.request("pickup shotgun request", 10, {"sent_from_socket": socket})

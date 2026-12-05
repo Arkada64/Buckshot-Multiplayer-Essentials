@@ -410,10 +410,27 @@ func _sync_seats() -> void:
 		var wanted_name = str(_names.get(id, "Bot"))
 		if str(props.get("user_name")) != wanted_name:
 			props.set("user_name", wanted_name)
+		_nametag(props, wanted_name)
 		props.set("cpu_enabled", true)
 		if !_named_ids.has(id):
 			_named_ids[id] = true
 			mpe.flog("[bots] seat %d is %s" % [int(props.get("socket_number")), wanted_name])
+
+# The label above a seat is filled by MP_UserStateManager.SetState from
+# Steam.getFriendPersonaName(user_id), and Steam has never heard of a bot's
+# made-up id - so it reads "[unknown]" and the bots look anonymous. The label is
+# a plain Label3D on the seat's state manager, so the bot's name is written into
+# it here, cut to the same 19 characters the game uses.
+func _nametag(props, wanted_name : String) -> void:
+	var state = props.get("state_manager")
+	if state == null or !is_instance_valid(state):
+		return
+	var tag = state.get("nametag")
+	if tag == null or !is_instance_valid(tag):
+		return
+	var shown = wanted_name.left(19)
+	if str(tag.text) != shown:
+		tag.text = shown
 
 # Bots are not real Steam peers. Leaving them in LOBBY_MEMBERS would make every
 # broadcast in the match try to send P2P packets to ids Steam has never heard of,
