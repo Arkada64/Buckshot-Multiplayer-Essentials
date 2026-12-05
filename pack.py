@@ -49,8 +49,8 @@ PLUGIN_README = """{title}{label}
 
 These files are for the Xbox / PC Game Pass build only. The Steam release is a
 different game on a different engine, where a BepInEx DLL does nothing at all;
-the same mods exist for Steam as source in the repository, not as a download,
-because that edition patches the game's own executable.
+the same mods exist for Steam as a separate package (Install.bat plus plain .gd
+mod files, no game data), described on the page.
 
 WHO INSTALLS IT
 {who}
@@ -212,8 +212,8 @@ INSTALL
 
 XBOX EDITION ONLY
   The Steam release of Buckshot Roulette is a different game on a different
-  engine and does not use BepInEx at all, so this loader is for the Microsoft
-  Store / PC Game Pass build only.
+  engine: it has its own package and does not use BepInEx at all, so this
+  loader is for the Microsoft Store / PC Game Pass build only.
 
 LICENSING
   BepInEx 5 is MIT licensed. LICENSE-BepInEx.txt is the project's licence text,
@@ -237,7 +237,8 @@ ALLINONE_README = """Buckshot Multiplayer Essentials - all in one
 
 This is the Xbox edition, for the PC Game Pass build only. The Steam release is
 a different game on a different engine, and these DLLs do nothing there; the
-Steam edition exists as source in the repository, not as a download.
+Steam edition has its own package (Install.bat plus .gd mod files, no game
+data), described on the page.
 
 Everything is already in this folder: the loader and all three plugins.
 

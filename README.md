@@ -17,7 +17,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 >
 > The Steam port is complete and unit-tested, but it has **not yet been played through real lobbies**. Lobby seating, bot turns and the randomizer inside a live match are unverified in play, and behaviour can still change between releases.
 >
-> Treat it as experimental, keep the original executable backed up (the installer does that for you, and `restore-steam.bat` undoes everything), and expect rough edges. **The Xbox edition is the stable one.**
+> Treat it as experimental, keep the original executable backed up (the installer does that for you, and `Uninstall.bat` undoes everything), and expect rough edges. **The Xbox edition is the stable one.**
 
 ---
 
@@ -29,7 +29,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Game build | Unity 6 (`6000.2.x`), Mono, Photon Fusion | Godot 4.1.1, GDScript |
 | How the mod gets in | BepInEx 5.4.23 x64 loader; plugins patch the game's methods at runtime | one patched **copy** of the exe; mods are plain `.gd` files read at launch |
 | Install effort | extract BepInEx, drop in DLLs | build once, install once, then Play in Steam |
-| Files touched | none of the game's | the game's own exe is replaced in place; the original is kept beside it and `restore-steam.bat` undoes it |
+| Files touched | none of the game's | the game's own exe is replaced in place; the original is kept beside it and `Uninstall.bat` undoes it |
 | Editing a mod | rebuild the DLL | edit a text file, restart the game |
 | Source in this repo | `BotSeats/`, `RoundRandomizer/`, `AdrenalineFix/` | `steam-port/` |
 | Ready-built download | yes — archives in `dist/` (built by `pack.sh`) | yes — installer only, no game data (see [the download](#the-download)) |
