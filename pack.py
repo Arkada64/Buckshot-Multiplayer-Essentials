@@ -8,7 +8,7 @@ One archive per plugin, so a player can take one, two or all three, plus one
 archive for the loader itself, because the Xbox / PC Game Pass install needs
 BepInEx placed inside Content. Every archive unpacks straight into Content:
 
-    dist/AdrenalineFix-0.1.1.zip            BepInEx/plugins/AdrenalineFix.dll + README.txt
+    dist/AdrenalineFix-0.2.3.zip            BepInEx/plugins/AdrenalineFix.dll + README.txt
     dist/BotSeats-0.8.12.zip                BepInEx/plugins/BotSeats.dll + README.txt
     dist/RoundRandomizer-0.2.2.zip          BepInEx/plugins/RoundRandomizer.dll + README.txt
     dist/BepInEx-5.4.23.5-x64-GamePass.zip  the unmodified loader + licenses
@@ -95,9 +95,9 @@ WHO = {
         "  from the host through the game's own match customization message."
     ),
     "AdrenalineFix": (
-        "  Every player who wants adrenaline to work. It is client-side and fixes\n"
-        "  your own steal only, so one player having it is enough for that player.\n"
-        "  Players without it keep the original bug."
+        "  Every player who wants adrenaline and the item briefcase to work. It is\n"
+        "  client-side and fixes your own clicks only, so one player having it is\n"
+        "  enough for that player. Players without it keep the original bugs."
     ),
 }
 
@@ -157,25 +157,40 @@ BODY = {
     ),
     "AdrenalineFix": (
         "WHAT IT FIXES\n"
-        "  The adrenaline (steal) grid goes live from the animation's camera event,\n"
-        "  while the action that played the adrenaline is still registered as\n"
-        "  pending. A click inside that window is refused by the game and thrown\n"
-        "  away: the grid stays open, the cursor is already hidden, and the steal\n"
-        "  lands on a different item or is lost.\n"
+        "  Two clicks the game takes and gives nothing back for.\n"
         "\n"
-        "  This plugin holds a click on an item that really exists and replays the\n"
-        "  game's own steal call once the view is live and nothing is in flight. A\n"
-        "  click on a slot that no longer holds anything refreshes the grid instead\n"
-        "  of firing a request the host cannot resolve. There is no timer that\n"
-        "  drops the held click.\n"
+        "  1. The adrenaline (steal) grid goes live from the animation's camera\n"
+        "     event, while the action that played the adrenaline is still\n"
+        "     registered as pending. A click inside that window is refused by the\n"
+        "     game and thrown away: the grid stays open, the cursor is already\n"
+        "     hidden, and the steal lands on a different item or is lost. This\n"
+        "     plugin holds a click on an item that really exists and replays the\n"
+        "     game's own steal call once the view is live and nothing is in\n"
+        "     flight. A click on a slot that no longer holds anything refreshes\n"
+        "     the grid instead of firing a request the host cannot resolve. There\n"
+        "     is no timer that drops the held click.\n"
+        "\n"
+        "  2. The item briefcase can come up empty - every enabled item already\n"
+        "     at its cap - and the game does not check. It sends the grab with\n"
+        "     item type -1, the grab finds no item to spawn and throws, and the\n"
+        "     box is left dead with the click spent. An empty pool now ignores\n"
+        "     that one click instead: nothing is sent, nothing throws, the\n"
+        "     briefcase stays usable, and the phase ends the way the round ends\n"
+        "     it anyway. The grab message itself also refuses a malformed item\n"
+        "     type before it can take the hand and the counters with it.\n"
         "\n"
         "USING IT\n"
         "  Nothing to configure and no hotkey: install it and play.\n"
         "\n"
         "LIMITATIONS\n"
-        "  * Client-side only. It cannot fix a steal on someone else's screen.\n"
-        "  * It retries a legitimate click; it does not rework the server rule that\n"
-        "    refuses requests while another action is pending.\n"
+        "  * Client-side only. It cannot fix a steal or a grab on someone else's\n"
+        "    screen, and a player without it keeps the original bugs.\n"
+        "  * It retries or refuses a click; it never invents an item. The pool it\n"
+        "    checks is the game's own per-peer count, so a seat whose count reads\n"
+        "    empty stays empty - what changes is that the click no longer breaks\n"
+        "    the briefcase and no longer throws in the grab.\n"
+        "  * It does not rework the server rule that refuses requests while\n"
+        "    another action is pending; it waits and retries instead.\n"
         "  * Multiplayer only; single-player adrenaline is a different code path.\n"
         "  * Xbox only. The Steam build sends the steal immediately, so the click is\n"
         "    never dropped there and there is nothing to fix."
@@ -262,8 +277,9 @@ CHECK IT LOADED
 
 WHAT IS IN HERE
   Adrenaline Fix    Highly Recommend. Every player. Makes the adrenaline
-                    (steal) grid accept the click you actually made; a held
-                    click is retried, not dropped. No config, no hotkey.
+                    (steal) grid accept the click you actually made, and stops
+                    an empty item briefcase from eating the click and dying.
+                    No config, no hotkey.
   Bot Seats         Host only. Bots in the empty seats: the ADD BOTS button in
                     the lobby, or F8. Config: BepInEx\\config\\buckshot.botseats.cfg
   Round Randomizer  Host only. Shells and items rolled per load instead of the

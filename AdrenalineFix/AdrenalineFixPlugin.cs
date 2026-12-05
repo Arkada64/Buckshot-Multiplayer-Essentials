@@ -1,6 +1,7 @@
 using System;
 using BepInEx;
 using BepInEx.Logging;
+using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using UnityEngine;
 using _2AwesomeStudio.Buckshot.Multiplayer;
@@ -24,11 +25,26 @@ namespace AdrenalineFix
     /// already gone refreshes the steal grid instead of firing a request the server cannot resolve,
     /// and a steal session left pending for too long is unstuck rather than leaving the whole grid
     /// unclickable.
+    ///
+    /// The second repair is the item briefcase. GrabItemRequest hands out a random item from a pool
+    /// the game keeps per peer, and that pool can come up empty - every enabled item either at the
+    /// table's cap or at the seat's own cap. The request does not check for that: it sends
+    /// MPItemManager.RPC_SendGrabItem with item type -1, GrabItem finds no resource for it and throws
+    /// on _activeRes.Instance, and by then the briefcase and the item grid are already disabled. The
+    /// click is gone, nothing is in hand, and the box sits dead until the phase times out. An empty
+    /// pool now ignores that one click: nothing is sent, nothing throws, the briefcase is left as it
+    /// was, and the phase ends the way the round ends it anyway (last placement, or its own timeout).
+    /// It deliberately does not report the seat as finished - that pool is the same per-peer counter
+    /// the game drifts on, and a client marked done there would lose every pick it still had.
+    /// The RPC itself refuses an invalid item type, so a grab
+    /// that still arrives malformed cannot take the hand and the counters with it. That refusal is
+    /// deliberately payload-only: checking the local resource list would let one peer refuse a grab
+    /// another accepts and desync the inventory.
     /// </summary>
     [BepInPlugin("buckshot.adrenalinefix", "Adrenaline Fix", PluginVersion)]
     public class AdrenalineFixPlugin : BaseUnityPlugin
     {
-        public const string PluginVersion = "0.1.1";
+        public const string PluginVersion = "0.2.3";
 
         internal static AdrenalineFixPlugin Instance;
         internal static ManualLogSource L;
@@ -58,7 +74,9 @@ namespace AdrenalineFix
             {
                 var harmony = new Harmony("buckshot.adrenalinefix");
                 harmony.PatchAll(typeof(PatchStealClick));
-                L.LogInfo("[patch] 1 applied, 0 failed");
+                harmony.PatchAll(typeof(PatchGrabRequest));
+                harmony.PatchAll(typeof(PatchGrabRpc));
+                L.LogInfo("[patch] 3 applied, 0 failed");
             }
             catch (Exception e)
             {
@@ -303,6 +321,89 @@ namespace AdrenalineFix
                     return true;
                 }
             }
+        }
+
+        /// <summary>
+        /// The briefcase click. The game rolls the item before it validates that the pool has one, so
+        /// an empty pool turns into a grab for item -1 and a null resource inside GrabItem. Closing
+        /// the phase here keeps the click from eating the box.
+        /// </summary>
+        [HarmonyPatch(typeof(MPItemManager), nameof(MPItemManager.GrabItemRequest))]
+        internal static class PatchGrabRequest
+        {
+            internal static int ClosedCount;
+
+            private static bool Prefix(MPItemManager __instance)
+            {
+                try
+                {
+                    var main = __instance != null ? __instance.MainPlayer : null;
+                    var gameplay = __instance != null ? __instance.GetManager<MPGameplayManager>() : null;
+                    if (main == null || gameplay == null)
+                    {
+                        return true;
+                    }
+
+                    if (gameplay.SelectedItemTypeFromCheats != ItemType.NONE)
+                    {
+                        return true;
+                    }
+
+                    if (gameplay.GetIDPoolAvailableToGrab(main).Count > 0)
+                    {
+                        return true;
+                    }
+
+                    ClosedCount++;
+                    L.LogInfo($"[grab] seat {main.PlayerIndex} has nothing left the table can give - click ignored");
+
+                    // Deliberately does not finish grabbing for this seat: the pool this reads is the
+                    // same local counter the game already drifts on, and a client told "done" here
+                    // would lose every pick it still had. Leave the briefcase as it was and let the
+                    // phase end the normal way (last item placed, or the round's own timeout).
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    L.LogWarning("[grab] pool check failed: " + e.Message);
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// A grab that reached the table with an item type no MPItemResource matches would throw in
+        /// GrabItem on every peer that applies it, after bumping IsHoldingItemToPlace and the grab
+        /// counter. Refuse it before it does any of that.
+        /// </summary>
+        [HarmonyPatch(typeof(MPItemManager), nameof(MPItemManager.RPC_SendGrabItem))]
+        internal static class PatchGrabRpc
+        {
+            private static bool Prefix(MPItemManager __instance, int playerIndex, ItemType itemType)
+            {
+                try
+                {
+                    var gameplay = __instance != null ? __instance.GetManager<MPGameplayManager>() : null;
+                    if (gameplay == null)
+                    {
+                        return true;
+                    }
+
+                    if (itemType != ItemType.NONE && (int)itemType >= 0)
+                    {
+                        return true;
+                    }
+
+                    L.LogWarning($"[grab] refused seat {playerIndex} item {(int)itemType} - not a real item");
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    L.LogWarning("[grab] rpc guard failed: " + e.Message);
+                    return true;
+                }
+            }
+
         }
     }
 }

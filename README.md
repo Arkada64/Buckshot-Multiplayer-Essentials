@@ -252,9 +252,9 @@ Loads every mod the way the game does (a script that fails to compile silently d
 
    ```
    [Info   :   BepInEx] BepInEx 5.4.23.5 - BuckshotRoulette
-   [Info   :   BepInEx] Loading [Adrenaline Fix 0.1.1]
-   [Info   :Adrenaline Fix] === Adrenaline Fix 0.1.1 ===
-   [Info   :Adrenaline Fix] [patch] 1 applied, 0 failed
+   [Info   :   BepInEx] Loading [Adrenaline Fix 0.2.3]
+   [Info   :Adrenaline Fix] === Adrenaline Fix 0.2.3 ===
+   [Info   :Adrenaline Fix] [patch] 3 applied, 0 failed
    [Info   :   BepInEx] Loading [Bot Seats 0.8.12]
    [Info   : Bot Seats] === BotSeats 0.8.12 ===
    [Info   : Bot Seats] [patch] 17 applied, 0 failed
@@ -274,7 +274,7 @@ Per-plugin settings are created on first run in `Content\BepInEx\config\`, one `
 | --- | --- | --- |
 | `Buckshot-Multiplayer-Essentials-All-In-One.zip` | the loader **and** all three plugins: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core`, `BepInEx\plugins\*.dll` | **start here** — one download, one drag into `Content` |
 | `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
-| `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
+| `AdrenalineFix-0.2.3.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
 | `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
 | `RoundRandomizer-0.2.2.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
 
@@ -415,7 +415,7 @@ Values are clamped to sane ranges: 2–10 shells, 0–7 items, at least one live
 
 ## Adrenaline Fix
 
-`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made. **Highly Recommend**, and Xbox-only: the Steam build does not have the bug.
+`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made, and stops an empty item briefcase from eating a grab. **Highly Recommend**, and Xbox-only: the Steam build does not have these bugs.
 
 ### What it does
 
@@ -429,9 +429,20 @@ This plugin fixes the interaction instead of the timing:
 
 It is deliberately conservative: a held click is retried as soon as the game can accept it, is dropped if the item has left the grid, never invents an item or a target, and never overrides the host — it only retries a legitimate click once the game is ready to accept it.
 
+### The item briefcase
+
+`MPItemManager.GrabItemRequest` rolls the item out of a pool the game keeps per peer: every enabled item is either at the table's cap or at that seat's own cap. It never checks whether the roll produced anything. With an empty pool it sends the grab with item type `-1`, `GrabItem` finds no resource for it and throws — after the briefcase and the item grid have already been disabled. The click is spent, nothing is in hand, and the box is dead until the phase times out.
+
+The plugin now:
+
+- **Ignores that one click when the pool is empty.** Nothing is sent, nothing throws, and the briefcase is left exactly as it was, so the phase ends the way the round ends it anyway: the last item placed, or the round's own timeout.
+- **Refuses a grab message that carries an invalid item type** before it can take the hand and the item counters with it. That check reads the message only, never the local item list, so one peer cannot refuse a grab another accepts.
+
+It deliberately does not report the seat as finished when the pool reads dry. That pool is the same per-peer counter the game drifts on, and a client marked done there would lose every pick it still had.
+
 ### Using it
 
-Install it and play. There is no button, no hotkey and no config file. It applies on your own client only, to your own steal; other players see your steal exactly as they would normally.
+Install it and play. There is no button, no hotkey and no config file. It applies on your own client only, to your own steal and your own briefcase; other players see you exactly as they would normally.
 
 Install it on any player who cares about adrenaline working. Players without it keep the original behaviour, which is harmless to everyone else.
 
@@ -440,8 +451,9 @@ Install it on any player who cares about adrenaline working. Players without it 
 - **Client-side only.** It cannot help a steal on someone else's screen, and a player who has not installed it still gets the original lost-click bug.
 - **A workaround, not a rework.** The server still refuses requests made while another action is pending; the plugin simply waits and retries instead of letting the click die. If the game has already consumed the steal, or the item is gone from the grid, nothing can recover it.
 - **One held click at a time.** Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
+- **It does not hand out items.** A seat whose own per-seat counts are spent stays spent; the plugin only stops that click from breaking the briefcase and throwing in the grab. The item type is rolled on the client that clicks, out of that client's counters, so an empty briefcase is the game's accounting, not a mod bug.
 - **Multiplayer only.** The single-player adrenaline is a different code path and is not touched.
-- **Game updates.** It patches one method (`MPItemInteraction.StealItemAtIndex`). If a game update renames or reshapes it, the plugin logs `[patch] failed` and does nothing rather than misbehaving.
+- **Game updates.** It patches three methods (`MPItemInteraction.StealItemAtIndex`, `MPItemManager.GrabItemRequest`, `MPItemManager.RPC_SendGrabItem`). If an update renames or reshapes one, the plugin logs `[patch] failed` and does nothing rather than misbehaving.
 
 <a id="troubleshooting"></a>
 ## Troubleshooting
@@ -554,7 +566,7 @@ python tools/pck.py verify "../Buckshot Roulette_windows/Buckshot Roulette.exe" 
 - **Bot Seats (Xbox)** runs a second `NetworkRunner` inside the host process and switches Fusion to `PeerMode.Multiple` before any session starts, because that is what lets one process host and also connect. The bot runner is kept silent — it loads no scene and creates no objects — so only the host simulates its player. Every bot action is pushed through the game's existing action request funnel with the bot's seat as the requester, so the host validates it exactly like a human request, and every client gets the same replicated result. All patches are applied one class at a time so a single bad patch cannot silently disable the rest.
 - **Bot Seats (Steam)** does the same job without a second network runner: the bots are seats, and every action is sent as the request a client would send (`pickup`, `shoot`, `look`, `grab`, `place`, `interact`, jammer confirm) into the host's own `VerifyPacket`. Illegal moves are refused exactly as they would be for a person. The brain lives in the host process and reads only public game state.
 - **Round Randomizer** rolls a full-round plan. On Xbox it is written into a clone of `ActiveMatchSettings` and sent as the same compressed-JSON `RPC_SendMatchCustomizationSettings` payload the lobby uses; on Steam it is written into the active match customization dictionary before the round rolls, and the host ships the finished sequence. Either way the game's loader reads concrete `numLives`/`numBlanks`/`numItems` values instead of `-1` ("roll from preset") on every peer, with no client patches.
-- **Adrenaline Fix** hooks the steal click, and holds or refreshes it depending on what the game is currently able to accept, replaying from `Update` once the steal view is live and no action is pending.
+- **Adrenaline Fix** hooks the steal click, and holds or refreshes it depending on what the game is currently able to accept, replaying from `Update` once the steal view is live and no action is pending. It also hooks the briefcase request, so an empty pool skips that one grab instead of sending item type `-1` into `GrabItem`, and the grab message, so an invalid type never reaches `_activeRes.Instance`.
 
 ## Who needs which mod
 
@@ -564,7 +576,7 @@ Nothing here requires every player to install anything. That was a deliberate de
 | --- | --- | --- | --- |
 | Bot Seats | **Required** | Nothing | Fully supported — bots are players at the table either way |
 | Round Randomizer | **Required** | Nothing | Fully supported — they receive the numbers through the game's own settings |
-| Adrenaline Fix (Xbox only) | Optional | Only players who want it | Fully supported — they simply keep the original bug |
+| Adrenaline Fix (Xbox only) | Optional | Only players who want it | Fully supported — they simply keep the original bugs |
 
 If you install Bot Seats or Round Randomizer on a client, it does nothing there: both refuse to run unless the local process is the host. That is safe, just pointless.
 
