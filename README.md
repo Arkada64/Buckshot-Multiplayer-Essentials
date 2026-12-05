@@ -1,48 +1,193 @@
 # Buckshot Multiplayer Essentials
 
-Three BepInEx 5 plugins for **Buckshot Roulette multiplayer**: bot seats for empty chairs, per-load shell and item randomization, and a fix for the adrenaline steal grid.
+Bots for the empty chairs, per-load shell and item randomization, and — on Xbox — a fix for the adrenaline steal grid, for **Buckshot Roulette multiplayer**.
 
-> ## ⚠️ Microsoft Store / PC Game Pass build only
->
-> These plugins are compiled against the **Unity 6 + Photon Fusion** build that ships with **Xbox / PC Game Pass** (`Content\BuckshotRoulette.exe`, Mono, `Assembly-CSharp.dll`).
->
-> They **do not work on the Steam build**. Steam's version is a different game engine (Godot 4 / GDScript) with different class names, different networking and different item code. The DLLs will not load there and there is nothing to patch. There is no Steam version of these mods, and none is planned here.
->
-> If you are on Steam: this repository is not for you, and installing it will do nothing at all.
+The mod exists in **two editions, one per build of the game**. They are not interchangeable: the two builds are different engines, so the same ideas are implemented twice, once per build. This page covers both.
 
-Everything here is **multiplayer only** (except the single-player game itself, which needs none of it), and every plugin is host-authoritative in the way described below. Nothing is sent to a server you do not control, nothing phones home, and no mod is required on players who only want to join your lobby.
-
----
-
-## Contents
-
-| Plugin | Version | What it is | Install on |
+| I play the… | Edition | What you install | Start at |
 | --- | --- | --- | --- |
-| **Bot Seats** (`BotSeats.dll`) | 0.8.12 | Adds computer-controlled players to empty seats in a host's lobby | Host only |
-| **Round Randomizer** (`RoundRandomizer.dll`) | 0.2.1 | Randomizes shells per load and items per player, for every peer | Host only |
-| **Adrenaline Fix** (`AdrenalineFix.dll`) | 0.1.1 | Makes the adrenaline steal grid accept clicks reliably — **Highly Recommend** | Every player who wants the fix |
+| **Steam** version (`steamapps\common\Buckshot Roulette`) | **Steam edition** — Godot 4 / GDScript | one patched copy of the exe, then plain `.gd` mod files | [Steam edition](#steam-edition) |
+| **Xbox app / PC Game Pass** version (`C:\XboxGames\Buckshot Roulette`) | **Xbox edition** — Unity 6 / Photon Fusion | BepInEx 5 plus three DLLs | [Xbox edition](#xbox-edition) |
 
-Ready-built DLLs are in [`plugins/`](plugins). Source for each is in its own folder, with the build script at the repository root.
+Not sure which: look at the folder the game is installed in. `steamapps\common\Buckshot Roulette` is Steam; `C:\XboxGames\Buckshot Roulette\Content` is the Microsoft Store / Game Pass build. The two builds are unrelated under the hood, so a DLL from this repository does nothing at all on Steam, and a Steam mod file does nothing on Xbox.
 
-### Ready-to-upload packages
-
-`./pack.sh` (or `python pack.py`) turns the DLLs in `plugins/` into the archives in `dist/`. The all-in-one is the one to upload as the main file and the one to point people at: one download, drag the contents into `Content`, done. The per-plugin archives are there for someone who wants only adrenaline, or for separate Nexus pages.
-
-| Archive | Contains | Take it if |
-| --- | --- | --- |
-| `Buckshot-Multiplayer-Essentials-All-In-One.zip` | the loader **and** all three plugins: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core`, `BepInEx\plugins\*.dll` | **start here** — one download, one drag into `Content` |
-| `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
-| `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
-| `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
-| `RoundRandomizer-0.2.1.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
-
-Every archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations — extract, drag, play, with no config editing and nothing to enable. Apart from the all-in-one, no archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
-
-The loader archive ships `LICENSE-BepInEx.txt` and `THIRD-PARTY-NOTICES.txt` because BepInEx 5 is MIT licensed: the copyright notice has to travel with the binaries, and the binaries here are the official release, unmodified. That is also why bundling it is allowed at all.
-
-The archives are build output, not repository content — `dist/` is ignored by git.
+Everything here is **multiplayer only**, and everything is **host side**: the host installs and runs the mod, and players who join — modded or completely vanilla — need nothing. Nothing is sent to a server you do not control, nothing phones home, and nothing is written into the game's own files on Steam (the patched executable is a separate copy).
 
 ---
+
+## The two editions at a glance
+
+|  | Xbox / PC Game Pass edition | Steam edition |
+| --- | --- | --- |
+| Game build | Unity 6 (`6000.2.x`), Mono, Photon Fusion | Godot 4.1.1, GDScript |
+| How the mod gets in | BepInEx 5.4.23 x64 loader; plugins patch the game's methods at runtime | one patched **copy** of the exe; mods are plain `.gd` files read at launch |
+| Install effort | extract BepInEx, drop in DLLs | run the build once, then launch the patched copy |
+| Files touched | none of the game's | none of the game's — only the patched copy, never `Buckshot Roulette.exe` |
+| Editing a mod | rebuild the DLL | edit a text file, restart the game |
+| Source in this repo | `BotSeats/`, `RoundRandomizer/`, `AdrenalineFix/` | `steam-port/` |
+| Ready-built download | yes — archives in `dist/` (built by `pack.sh`) | no — see [why](#why-the-steam-edition-has-no-download) |
+
+## What each edition has
+
+| Feature | Xbox edition | Steam edition |
+| --- | --- | --- |
+| **Bot Seats** | yes — every bot is a real Photon Fusion client | yes — every bot is a seat the host drives |
+| Bot brain (item use, targets, glances, steals, jams) | yes | yes — 1:1 port of the same logic |
+| Same 36 bot names, no repeats per lobby | yes | yes |
+| Bots grab their own items from the briefcase on screen | yes | yes |
+| Bots listed in the lobby | yes | yes |
+| Bots listed in the in-game player tab | yes | no — [why](#why-steam-bots-do-not-show-in-the-player-tab) |
+| Host buttons | `ADD BOTS`, plus `F8`/`F9`/`F10` | `BOT SEATS` (`ADD BOTS` / `REMOVE BOTS`) |
+| Auto-seat on reaching the lobby | `AutoFill` | `AutoSeat` (on by default) |
+| CPU cost of a bot | a whole extra game client inside the host process | a seat — no second client |
+| **Round Randomizer** | yes — pushes the numbers through the game's match-customization message | yes — writes the same numbers into the active match settings before the round rolls |
+| Same defaults (4–10 shells, 35–65% live, 30% lopsided, 1–5 items) | yes | yes |
+| **Adrenaline Fix** | yes — **Highly Recommend**, every player who wants it | **not included**, and not needed — [why](#why-there-is-no-adrenaline-fix-on-steam) |
+| Settings file | `Content\BepInEx\config\buckshot.*.cfg` | `%APPDATA%\Godot\app_userdata\Buckshot Roulette\buckshot.mpe.cfg` |
+| Log | `Content\BepInEx\LogOutput.log` | `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` |
+
+The table is the short version: **the behaviour is the same, the plumbing is not.** A bot on either edition counts the gun from public information, spends items the same way, picks targets the same way, and can be outplayed the same way. What differs is how it gets into the game.
+
+## Why they are different
+
+Four plain reasons, and what each one costs you.
+
+**1. Different engine, so different mod technology.** The Xbox build is Unity with Mono: a managed assembly (`Assembly-CSharp.dll`) that BepInEx can load DLLs into and patch at runtime. The Steam build is Godot 4.1 with GDScript, packed into the executable itself — there is no managed runtime to hook and no plugin API, so BepInEx has nothing to attach to. Instead the Steam edition patches **one** file inside the game's packed scripts (`res://scripts/Steam.gd`, the autoload that runs first) and rebuilds the executable as a copy. That one file is the whole hook: it looks for a `mods` folder and loads the `.gd` files it finds. This is why the Steam edition needs a patched copy of the exe and the Xbox edition does not, and why the Steam edition is the only one where you can edit a mod without rebuilding anything.
+
+**2. Different networking, so different kinds of bot.** Photon Fusion lets the Xbox edition run a second network runner *inside the host's process* and have it join the host's own session. That is what makes an Xbox bot a real client: the game sees a normal connection, a normal player object and a normal turn, and every peer replicates it exactly as it would a person's. The Steam build's networking (Steam P2P packets verified by the host) has no equivalent, so a Steam bot is a **seat the host acts as**: the host sends the same requests a human's game sends, through the host's own verifier, and the game broadcasts the result to everybody. The result at the table is the same — same seat, same turn, same animation, same broadcast — but a Steam bot costs a seat rather than a second copy of the game, it disappears with the host, and it is not a Steam member, which is why it is missing from the in-game player tab.
+
+**3. Different item code, so one plugin has no Steam edition.** The adrenaline bug on Xbox is real: the steal grid goes live while the action that started the adrenaline is still registered as pending, so a click inside that window is thrown away. The Steam build's interaction manager sends the steal immediately, so the click is never dropped and the bug does not exist. Porting `AdrenalineFix` would have meant shipping a fix for something that cannot happen, so it was dropped from the Steam edition instead of being rewritten.
+
+**4. Different loading model, so the Steam edition cannot ship a download.** The Steam game's data pack is *inside* `Buckshot Roulette.exe`. Patching means rebuilding that pack with one script replaced, which means the patched copy contains the game's own data (about 800 MB of it). That is not something that can be handed out, so the Steam edition ships as source plus a build script you run against your own legally owned copy. The Xbox edition patches at runtime, so its archives carry only the plugins — and the BepInEx loader, which travels with its MIT notice.
+
+What that costs, in practice: an Xbox lobby needs everyone on the same game build (the bot's connection token carries it), and running a second peer in-process loses the gameplay scene's lightmap bake, so the building exterior renders unlit white — cosmetic only, and explained in the [Xbox edition limitations](#bot-seats-limitations). A Steam lobby needs the patched executable on the host only, and its two visible trade-offs are the player-tab listing and having bots driven by the host instead of by their own client.
+
+---
+
+<a id="steam-edition"></a>
+# Steam edition
+
+**Godot 4.1 / GDScript.** One patched copy of the executable, then plain `.gd` mod files. Source, build script and technical notes are in [`steam-port/`](steam-port); the engine-level detail (pack layout, packet gates, why each mapping was chosen) is in [`steam-port/PORTING-NOTES.md`](steam-port/PORTING-NOTES.md).
+
+## Install
+
+1. **Close the game.**
+2. **Build the patched copy once.** From the repository root:
+
+   ```bash
+   cd steam-port
+   ./build.sh
+   ```
+
+   That reads your installed `Buckshot Roulette.exe`, rebuilds its data pack with the mod loader spliced in at the same offset, and writes `steam-port/build/BuckshotRoulette-modded.exe`. The original executable is only ever read. `./build.sh` also prints a verification line — `verified 3572 entries byte for byte` — which means every packed file except the loader is identical to the one you started with.
+
+   It looks for the game one level up. If this repository lives somewhere else, point it at your install:
+
+   ```bash
+   GAME="/c/Program Files (x86)/Steam/steamapps/common/Buckshot Roulette/Buckshot Roulette_windows" ./build.sh
+   ```
+3. **Install and launch it.** `./run-modded.bat` copies the patched exe into the game folder as `Buckshot Roulette Modded.exe` and starts it. Launch that instead of the Steam entry point from now on.
+
+   ```bash
+   cd steam-port
+   ./run-modded.bat
+   ```
+
+4. **Check it loaded.** `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` should end with:
+
+   ```
+   [bots] Bot Seats ready (host side): max 3, reserve 0, auto seat=true, enabled=true
+   [brain] ready: think 1.2s, stuck-turn timeout 15s, enabled=true
+   [rr] ready: shells 4-10, live 35-65%, items 1-5, overwrite=false, enabled=true
+   [mpe] Buckshot Multiplayer Essentials (Steam) ready - 3 mod(s) active
+   ```
+
+   `3 mod(s) active` is a healthy load. A mod that is missing from that list did not compile, and the line above it says why.
+
+Mods are read at launch from two places, later winning:
+
+```
+<game>\mods\*.gd            an installed copy (what you would send to someone else)
+<game>\..\steam-port\mods   this repository, used when you run from here
+```
+
+Editing any of them is a text edit and a restart — no repack, no rebuild, no re-patch.
+
+## Bot Seats on Steam
+
+`mods/bot_seats.gd` · `mods/bot_brain.gd` · `mods/bot_mind.gd`
+
+**The lobby button.** The host gets a `BOT SEATS` button in the bottom-left of the multiplayer lobby: `ADD BOTS` seats up to three, `REMOVE BOTS` clears them. With `AutoSeat` on (the default) the bots are already seated by the time you look, so a solo host can just press START.
+
+**How they get seated.** A bot is added to the game's own lobby member list, so it appears in the lobby's player rows with its name, and its id is put where the game's START button looks for "this player's version is known" — that is the Xbox edition's `LobbyGate` problem, solved here through the game's own data instead of a code patch. The match then waits for every member to report that it has loaded, which a bot cannot do, so the mod reports it host-side, and the game seats the bots exactly as it seats people: shuffled into sockets with everyone else.
+
+Once the seats exist, the bots leave the lobby member list again. Broadcasts iterate that list, and a lobby refresh rebuilds it from Steam — which would look like every bot leaving at once and would tear their seats down mid-match.
+
+<a id="why-steam-bots-do-not-show-in-the-player-tab"></a>
+**Why they are missing from the in-game player tab.** That tab is painted from the same lobby member list, so a seat that is not a Steam member is not in it. The table itself — seats, name tags, health bars, turns, the gun — is per-seat and correct. The trade is deliberate: a bot that stays in the list would be removed by any Steam persona or lobby refresh.
+
+**Names.** The same 36-name pool as the Xbox edition (`Zhenya Nine Lives`, `Vadim No Refund`, `Boris Ten Percent`, and thirty-three more), picked without repeats for the table. The game names seats by asking Steam for the persona name of the id, which cannot answer for a bot, so the name is written onto the seat once it exists.
+
+**Item phases.** Bots open their briefcase, take items and close it again through the game's own grab and place requests, so the hand, the case, the grid and the inventory all play out on screen at the original timings (2 s to open, 0.85 s per grab, 0.85 s per placement, 20 s watchdog).
+
+**The brain** is a 1:1 port of the Xbox one: it counts the gun from public information only, uses cigarettes, magnifier, handsaw, inverter, phone, jammer, adrenaline, beer and remote in the same order and under the same conditions, steals and jams in two steps, sweeps the table with its glances before aiming, scores opponents on health, items, recent damage and grudges, never gambles on itself at one health, sits out its own death, and ends a turn it cannot act on after `TurnTimeout` seconds. It never reads the hidden sequence.
+
+**Settings** — `%APPDATA%\Godot\app_userdata\Buckshot Roulette\buckshot.mpe.cfg`, written on first launch, read at startup.
+
+```ini
+[Bots]
+Enabled=true          ; master switch for bot seats
+AutoSeat=true         ; seat bots when the host reaches the lobby
+MaxBots=3
+ReserveSeats=0        ; seats kept free for friends
+BrainEnabled=true     ; false keeps the bots as idle seats
+ThinkDelay=1.2        ; seconds a bot waits before acting on its turn
+TurnTimeout=15.0      ; seconds before a stuck bot turn is ended for it
+Verbose=true          ; log the brain's reasoning
+```
+
+## Round Randomizer on Steam
+
+`mods/rr_round_randomizer.gd` · host side, no UI, nothing to press.
+
+The same plan, rolled the same way — 4–10 shells, 35–65% live, 30% of loads deliberately lopsided, 65% of exactly even splits nudged by one shell, 1–5 items per player — and delivered differently. On Xbox the numbers travel as the lobby's match-customization message; on Steam the host writes them into the active match settings before the round starts, and the game's own loader builds the load and ships the finished sequence to every peer. Either way, vanilla clients play it.
+
+Settings live under `[RoundRandomizer]` and `[RoundRandomizer.Shells]` / `[RoundRandomizer.Items]` in the same file, with the same keys and defaults as the Xbox edition, plus `OverwriteCustomLoads` (default `false`) which decides whether a load you configured by hand may be overwritten.
+
+## Why there is no Adrenaline Fix on Steam
+
+Because the bug is not there. On Xbox the steal grid accepts clicks while the action that started the adrenaline is still pending, and a click in that window is dropped; `AdrenalineFix` holds and replays it. The Steam build's interaction manager sends the steal request immediately, with no pending action in front of it, so the click always lands. Nothing to hold, nothing to replay — so nothing was ported.
+
+## Why the Steam edition has no download
+
+The patched executable *is* the game: the data pack is inside `Buckshot Roulette.exe`, so a patched copy is a redistributable copy of the game's data. It cannot be uploaded and it should not be passed around. Build it from your own install with `./build.sh` — it takes seconds and the script refuses to write into the original executable.
+
+## Limits of the Steam edition
+
+- **The patched copy is a copy.** Launching the game from Steam is still vanilla, and that is intentional.
+- **Bots are simulated by the host.** If the host leaves, they leave with it; there is no per-bot CPU cost, but there is no per-bot client either.
+- **Bots are not in the in-game player tab** (see above). They are in the lobby list and at the table.
+- **Host only.** Clients cannot add bots to someone else's lobby.
+- **They play fair.** They can misjudge a gun and get shot, they do not read chat, and they ignore medicine and handcuffs, capped at three beers per turn segment.
+- **No Adrenaline Fix**, because there is no bug to fix.
+- **Mods are code.** A `.gd` file in the mods folder runs with the game's own privileges; only install mods you have read.
+
+## Checks and log
+
+```bash
+GODOT=/path/to/Godot_v4.1.1-stable_win64_console.exe ./steam-port/tools/run-tests.sh
+```
+
+Loads every mod the way the game does (a script that fails to compile silently disappears at runtime) and runs the bot unit suites: 41 checks on the mind, 78 on the brain — target choice, opponent scoring, glances, steals, jams, item choice. `./steam-port/tools/boot-test.sh` starts the patched exe for 30 seconds and prints what it logged.
+
+`mpe.log` records the boot, the lobby button, seat assignment, every request a bot sends and the reason for it, which is the first place to look if a bot does something you did not expect.
+
+---
+
+<a id="xbox-edition"></a>
+# Xbox edition
+
+**Unity 6 + Photon Fusion.** Three BepInEx 5 plugins: bot seats for empty chairs, per-load randomization of shells and items, and a fix for the adrenaline steal grid. Compiled against the build that ships with **Xbox / PC Game Pass** (`Content\BuckshotRoulette.exe`, Mono, `Assembly-CSharp.dll`).
 
 ## Requirements
 
@@ -51,8 +196,6 @@ The archives are build output, not repository content — `dist/` is ignored by 
   The `XboxGames` folder is ordinary writable storage, so mods can be installed there — unlike `WindowsApps`.
 - **BepInEx 5.4.23 x64 (Mono)** — the `BepInEx_win_x64_5.4.23.x.zip` build. BepInEx 6 (IL2CPP or Mono) is **not** supported; the game is a Mono build and these plugins are BepInEx 5 plugins.
 - Everyone in the lobby on the **same game version**. Updates to the game can change the methods these plugins patch; see [Troubleshooting](#troubleshooting).
-
----
 
 ## Install
 
@@ -66,8 +209,8 @@ The archives are build output, not repository content — `dist/` is ignored by 
      winhttp.dll
      doorstop_config.ini
      BepInEx\
-       core\
-       plugins\
+       core
+       plugins
    ```
 
    That is the whole BepInEx install: `winhttp.dll` is the doorstop that starts BepInEx before the game, and `BepInEx\core` holds it. Do not rename anything.
@@ -100,21 +243,23 @@ The archives are build output, not repository content — `dist/` is ignored by 
 
 Per-plugin settings are created on first run in `Content\BepInEx\config\`, one `.cfg` per plugin. Edit them with the game closed; the values are read at startup.
 
----
+## Ready-to-upload packages
 
-## Who needs which mod
+`./pack.sh` (or `python pack.py`) turns the DLLs in `plugins/` into the archives in `dist/`. The all-in-one is the one to upload as the main file and the one to point people at: one download, drag the contents into `Content`, done. The per-plugin archives are there for someone who wants only adrenaline, or for separate Nexus pages.
 
-Nothing here requires every player to install anything. That was a deliberate design constraint: a lobby where one person is modded and the rest are vanilla must still play correctly.
+| Archive | Contains | Take it if |
+| --- | --- | --- |
+| `Buckshot-Multiplayer-Essentials-All-In-One.zip` | the loader **and** all three plugins: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core`, `BepInEx\plugins\*.dll` | **start here** — one download, one drag into `Content` |
+| `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
+| `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
+| `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
+| `RoundRandomizer-0.2.1.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
 
-| Mod | Host | Joining players | Vanilla (unmodded) players |
-| --- | --- | --- | --- |
-| Bot Seats | **Required** | Nothing | Fully supported — bots are ordinary network clients |
-| Round Randomizer | **Required** | Nothing | Fully supported — they receive the numbers through the game's own settings message |
-| Adrenaline Fix | Optional | **Highly Recommend** for every player | Fully supported — they simply keep the original bug |
+Every archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations — extract, drag, play, with no config editing and nothing to enable. Apart from the all-in-one, no archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
 
-If you install Bot Seats or Round Randomizer on a client, it does nothing there: both refuse to run unless the local process is the host. That is safe, just pointless.
+The loader archive ships `LICENSE-BepInEx.txt` and `THIRD-PARTY-NOTICES.txt` because BepInEx 5 is MIT licensed: the copyright notice has to travel with the binaries, and the binaries here are the official release, unmodified. That is also why bundling it is allowed at all.
 
----
+The archives are build output, not repository content — `dist/` is ignored by git.
 
 ## Bot Seats
 
@@ -171,6 +316,7 @@ Bots can only occupy seats that exist. The game's session is four players, so wi
 | Seating | `SilentPuppets` | `true` | Keep bot peers from loading scenes or instantiating objects. Leave `true`. |
 | Diagnostics | `VerboseTicks` | `false` | Log network/bot state every 5 seconds. |
 
+<a id="bot-seats-limitations"></a>
 ### Limitations
 
 - **Host only.** The host creates and drives the bots. Clients cannot add bots to someone else's lobby. If the host leaves, the bots leave with them.
@@ -181,8 +327,6 @@ Bots can only occupy seats that exist. The game's session is four players, so wi
 - **The gun can change hands after a reload.** When a load begins, the game hands the first turn to its own first-turn seat, and if the previous turn ended on an empty gun that seat may not be the player who was shooting. The shotgun therefore rotates when it refills, sometimes toward a seat that was not expecting it. This is the game's behaviour, not the mod's, and every peer — modded or not — computes it identically, so the gun position and the seat lights stay in agreement. Keeping the turn on the shooter across a reload would change replicated turn data that vanilla clients also read, which would desync them; it is deliberately not done.
 - **Same game version required.** A bot's connection token carries the build's platform version. Hosting a bot session with players on a different game build makes the connection fail (visible as `[connect]`/`[connect failed]` lines in the log).
 - **Not compatible with other bot mods.** Anything else that inserts players, fakes players or drives turns will fight this one.
-
----
 
 ## Round Randomizer
 
@@ -246,11 +390,9 @@ Values are clamped to sane ranges: 2–10 shells, 0–7 items, at least one live
 - **Only what it says it randomizes.** It does not change health, dealer dialogue, item tables, or the single-player campaign.
 - **Everyone on the same game build** should still be assumed, as with any multiplayer mod.
 
----
-
 ## Adrenaline Fix
 
-`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made. **Highly Recommend.**
+`AdrenalineFix.dll` · makes the adrenaline steal grid accept the click you actually made. **Highly Recommend**, and Xbox-only: the Steam build does not have the bug.
 
 ### What it does
 
@@ -262,36 +404,23 @@ This plugin fixes the interaction instead of the timing:
 - **A click on a slot that no longer holds an item** refreshes the steal grid instead of firing a request the host cannot resolve.
 - **A steal session left pending for more than five seconds** is unstuck, so the whole grid cannot stay unclickable for the rest of the match.
 
-It is deliberately conservative: a held click has no expiry and is retried for as long as the steal view is open or still opening, it never invents an item or a target, and it never overrides the host — it only retries a legitimate click once the game is ready to accept it.
+It is deliberately conservative: a held click is kept for three seconds at most, it never invents an item or a target, and it never overrides the host — it only retries a legitimate click once the game is ready to accept it.
 
 ### Using it
 
 Install it and play. There is no button, no hotkey and no config file. It applies on your own client only, to your own steal; other players see your steal exactly as they would normally.
 
-Install it on any player who cares about adrenaline working — **Highly Recommend**. Players without it keep the original behaviour, which is harmless to everyone else.
+Install it on any player who cares about adrenaline working. Players without it keep the original behaviour, which is harmless to everyone else.
 
 ### Limitations
 
 - **Client-side only.** It cannot help a steal on someone else's screen, and a player who has not installed it still gets the original lost-click bug.
 - **A workaround, not a rework.** The server still refuses requests made while another action is pending; the plugin simply waits and retries instead of letting the click die. If the game has already consumed the steal, or the item is gone from the grid, nothing can recover it.
-- **One held click, no timer.** A held click is not thrown away after a fixed number of seconds: it is sent once the steal view is live and nothing is in flight, and dropped only if that view has come and gone or the slot no longer holds an item. Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
+- **One held click, three seconds.** Mashing the grid does not queue a line of steals; the first valid click is the one that is replayed.
 - **Multiplayer only.** The single-player adrenaline is a different code path and is not touched.
 - **Game updates.** It patches one method (`MPItemInteraction.StealItemAtIndex`). If a game update renames or reshapes it, the plugin logs `[patch] failed` and does nothing rather than misbehaving.
 
----
-
-## Recommended setup
-
-For a private lobby with bots and a friend:
-
-1. Install BepInEx 5 and all three DLLs on the host.
-2. Install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
-3. Set `AutoFill = true`, `MaxBots = 2`, `ReserveSeats = 1` in `buckshot.botseats.cfg` so two bots join when you reach the lobby and one chair stays free for your friend.
-4. Leave Round Randomizer at its defaults; the 4–10 shell, 35–65% live spread is what the bots reason about best.
-5. Host, invite, start.
-
----
-
+<a id="troubleshooting"></a>
 ## Troubleshooting
 
 **Nothing in `LogOutput.log` about the plugins.**
@@ -335,9 +464,13 @@ These are binary patches against a specific build. A game update can shift metho
 
 ---
 
-## Building from source
+# Building from source
 
-You need the game itself (for its managed DLLs) and the .NET SDK. No game code is included in this repository — the plugins are compiled against `Assembly-CSharp.dll`, `Fusion.*.dll` and `BepInEx.dll` from **your** install, which is both the legal way to do it and the only way to build against your exact game version.
+Neither edition contains game code. The Xbox plugins compile against `Assembly-CSharp.dll`, `Fusion.*.dll` and `BepInEx.dll` from **your** install; the Steam edition patches **your** packed `Buckshot Roulette.exe`. That is both the legal way to do it and the only way to build against your exact game version.
+
+## Xbox edition
+
+You need the game itself (for its managed DLLs) and the .NET SDK.
 
 **Layout:** the simplest arrangement is to clone this repository inside the game folder, so the script finds the game one level up:
 
@@ -346,7 +479,6 @@ C:\XboxGames\Buckshot Roulette\
   Content\
   modding\            <- this repository
     build.sh
-    pack.sh
     BotSeats\
     RoundRandomizer\
     AdrenalineFix\
@@ -360,8 +492,6 @@ C:\XboxGames\Buckshot Roulette\
 ```
 
 That builds each project in Release, copies the DLLs into `plugins/`, and installs them into `Content\BepInEx\plugins\` if the game is there.
-
-**Packaging for upload (optional).** `./pack.sh` builds the archives in `dist/` from the DLLs in `plugins/` — one per plugin, plus the loader copied from your own BepInEx install. It needs Python 3; `GAME_DIR` and `PYTHON` behave as they do for `build.sh`.
 
 **If the repository lives somewhere else**, point the build at the game:
 
@@ -383,20 +513,51 @@ Each project targets `netstandard2.1`, references the game and BepInEx assemblie
 dotnet build BotSeats/BotSeats.csproj -c Release -o BotSeats/out
 ```
 
----
+## Steam edition
+
+You need the game (it is patched, never modified) and Python 3.
+
+```bash
+cd steam-port
+./build.sh                        # rebuild the patched copy
+python tools/pck.py verify "../Buckshot Roulette_windows/Buckshot Roulette.exe" \
+                          build/BuckshotRoulette-modded.exe --overlay overlay
+```
+
+`./build.sh` copies the original executable, rebuilds its pack with the overlay applied, verifies it, and writes the result into `steam-port/build/`. `verify` compares the result against the original entry by entry and should report `verified 3572 entries byte for byte` — one replaced file, everything else identical. It looks for the game at `../Buckshot Roulette_windows`; set `GAME=` to point it elsewhere, and `SKIP_VERIFY=1` to skip the comparison on a slow disk.
 
 ## How it works, briefly
 
-- **Bot Seats** runs a second `NetworkRunner` inside the host process and switches Fusion to `PeerMode.Multiple` before any session starts, because that is what lets one process host and also connect. The bot runner is kept silent — it loads no scene and creates no objects — so only the host simulates its player. Every bot action is pushed through the game's existing action request funnel with the bot's seat as the requester, so the host validates it exactly like a human request, and every client gets the same replicated result. All patches are applied one class at a time so a single bad patch cannot silently disable the rest.
-- **Round Randomizer** hooks round start, rolls a full-round plan, writes it into a clone of `ActiveMatchSettings`, and sends the same compressed-JSON `RPC_SendMatchCustomizationSettings` payload the lobby uses. The game's own loader then reads concrete `numLives`/`numBlanks`/`numItems` values instead of `-1` ("roll from preset"), on every peer, with no client patches.
+- **Bot Seats (Xbox)** runs a second `NetworkRunner` inside the host process and switches Fusion to `PeerMode.Multiple` before any session starts, because that is what lets one process host and also connect. The bot runner is kept silent — it loads no scene and creates no objects — so only the host simulates its player. Every bot action is pushed through the game's existing action request funnel with the bot's seat as the requester, so the host validates it exactly like a human request, and every client gets the same replicated result. All patches are applied one class at a time so a single bad patch cannot silently disable the rest.
+- **Bot Seats (Steam)** does the same job without a second client: the bots are seats, and every action is sent as the request a client would send (`pickup`, `shoot`, `look`, `grab`, `place`, `interact`, jammer confirm) into the host's own `VerifyPacket`. Illegal moves are refused exactly as they would be for a person. The brain lives in the host process and reads only public game state.
+- **Round Randomizer** rolls a full-round plan. On Xbox it is written into a clone of `ActiveMatchSettings` and sent as the same compressed-JSON `RPC_SendMatchCustomizationSettings` payload the lobby uses; on Steam it is written into the active match customization dictionary before the round rolls, and the host ships the finished sequence. Either way the game's loader reads concrete `numLives`/`numBlanks`/`numItems` values instead of `-1` ("roll from preset") on every peer, with no client patches.
 - **Adrenaline Fix** hooks the steal click, and holds or refreshes it depending on what the game is currently able to accept, replaying from `Update` once the steal view is live and no action is pending.
 
-None of the three modifies the game's files, and none of them talks to anything outside your own session.
+## Who needs which mod
 
----
+Nothing here requires every player to install anything. That was a deliberate design constraint: a lobby where one person is modded and the rest are vanilla must still play correctly. It holds on both editions.
+
+| Mod | Host | Joining players | Vanilla (unmodded) players |
+| --- | --- | --- | --- |
+| Bot Seats | **Required** | Nothing | Fully supported — bots are players at the table either way |
+| Round Randomizer | **Required** | Nothing | Fully supported — they receive the numbers through the game's own settings |
+| Adrenaline Fix (Xbox only) | Optional | Only players who want it | Fully supported — they simply keep the original bug |
+
+If you install Bot Seats or Round Randomizer on a client, it does nothing there: both refuse to run unless the local process is the host. That is safe, just pointless.
+
+## Recommended setup
+
+For a private lobby with bots and a friend, on either edition:
+
+1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or the patched copy (Steam).
+2. Xbox only: install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
+3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox) or `AutoSeat = true` (Steam, already the default).
+4. Leave Round Randomizer at its defaults; the 4–10 shell, 35–65% live spread is what the bots reason about best.
+5. Host, invite, start.
 
 ## Notes
 
-- Tested against the Microsoft Store build as of late 2026: Unity 6 (`6000.2.x`), Photon Fusion, BepInEx 5.4.23.5.
+- **Xbox edition** tested against the Microsoft Store build as of late 2026: Unity 6 (`6000.2.x`), Photon Fusion, BepInEx 5.4.23.5.
+- **Steam edition** targets the Godot 4.1.1 build currently on Steam (appid 2835570), and is newer than the Xbox edition: the port is complete and unit-tested, but it has had far less time in live lobbies. `mpe.log` is the fastest way to report anything odd.
 - Not affiliated with the game's developers or publishers. Use at your own risk, in private lobbies.
-- No game assets, game code or decompiled assemblies are distributed here.
+- No game assets, game code or decompiled assemblies are distributed here. The Steam edition's build script patches a copy of your own executable and writes it next to itself.

@@ -1,0 +1,569 @@
+extends Node
+
+# ============================================================================
+# Bot Seats - Steam (Godot 4.1) port of BotSeats 0.8.12
+#          (BotSeatManager + BotNames + LobbyBotButton + LobbyGate)
+#
+# Unity original: every bot was a second Photon Fusion client inside the host
+# process, joined to the host's own session with its own connection token, and
+# a Harmony patch re-enabled the lobby's START button because the bot joins
+# skipped the "a player is joining" sequence.
+#
+# Steam build: there is no second peer to run. The Steam lobby *is* a member
+# list the game paints straight onto its own player rows, and the host is the
+# only peer that reads it when it seats everybody - so a bot here is:
+#
+#   1. a lobby member. It is added to GlobalSteam.LOBBY_MEMBERS while the host
+#      sits in the lobby, so the game's own player list shows it by name, and
+#      its Steam id is put into GlobalVariables.steam_id_version_checked_array,
+#      which is the only thing the lobby's START button waits on (the Store
+#      build needed a Harmony patch for the same gate).
+#   2. an arrival report. When the host reaches mp_main, MemberChecker waits for
+#      one "member joined" per lobby member. Nothing will ever send one for a
+#      fake id, so this mod feeds it host-side, and the game seats the bots with
+#      everybody else in SetupDictionary/SetupInstances.
+#   3. a client-shaped request stream. Bot Brain (bot_brain.gd) builds exactly
+#      the dictionary a human client sends and pushes it through the host's own
+#      verifier, the same way a packet from Steam would arrive.
+#
+# Nothing is faked in the game state: if a request would be illegal the verifier
+# drops it, the same as it would for a person.
+#
+# Host only. Joining players need nothing installed.
+# ============================================================================
+
+# BotNames.Pool, unchanged.
+const BOT_NAMES := [
+	"Kolya Voronin", "Zhenya Nine Lives", "Tolya Two Shells",
+	"Vadim No Refund", "Grisha Bookie", "Sasha Cold Hands",
+	"Boris Ten Percent", "Yura the Grease", "Pasha Underpass",
+	"Ilya Nightshift", "Dima Deadbolt", "Maks Collateral",
+	"Sergei Shortchange", "Roman Rouble", "Lyonya Last Call",
+	"Kostya Black Tooth", "Misha the Ledger", "Anton Grey Market",
+	"Stepan Backroom", "Vitya Half Bottle", "Slava Cash Only",
+	"Gena the Doorman", "Timur No Questions", "Arkady Wiretap",
+	"Oleg Quiet Money", "Fyodor Night Bus", "Vasya Three Aces",
+	"Ruslan Back Alley", "Igor Kerosene", "Bogdan Dead Chamber",
+	"Lev the Curtain", "Petya One Shot", "Kirill Blackjack",
+	"Senyak the Loop", "Artem Payday", "Yefim Quiet Table",
+]
+
+const MAX_SEATS := 4
+
+# Fake Steam ids: a real id for this account is 76561198..., so nothing here
+# can ever collide with a player who joins the lobby.
+const FIRST_FAKE_ID := 76561190000100001
+
+# The item phase is played through the game's own third-person hand
+# animations, so it has to keep pace with them.
+const GRAB_OPEN_SECONDS := 2.0
+const GRAB_STEP_SECONDS := 0.85
+const GRAB_PLACE_SECONDS := 0.85
+const GRAB_PHASE_TIMEOUT := 20.0
+
+# The lobby button, bottom-left of the screen, out of the way of the table.
+const BUTTON_SIZE := Vector2(250.0, 64.0)
+const BUTTON_MARGIN := Vector2(40.0, 40.0)
+
+var mpe = null
+var cfg = null
+
+var enabled := true
+var auto_seat := true
+var max_bots := 3
+var reserve_seats := 0
+var verbose := true
+
+var _rng := RandomNumberGenerator.new()
+
+# --- the lobby button ------------------------------------------------------
+var _layer : CanvasLayer = null
+var _button : Button = null
+var _button_label := ""
+
+# --- seat bookkeeping ------------------------------------------------------
+# _known_ids is every fake id this session has minted (so a leftover member row
+# is still recognised as a bot); _bot_ids is the ones it currently seats.
+var _known_ids : Array = []
+var _bot_ids : Array = []
+var _names := {}
+var _next_id := FIRST_FAKE_ID
+var _next_number := 1
+var _wanted := false
+var _away_since := -1.0
+
+# --- match bookkeeping -----------------------------------------------------
+var _members_cleaned := false
+var _checker = null
+var _arrived_fed := {}
+var _named_ids := {}
+var _grab := {}
+
+func default_config() -> Dictionary:
+	return {
+		"Bots": {
+			"Enabled": true,
+			"AutoSeat": true,
+			"MaxBots": 3,
+			"ReserveSeats": 0,
+			"ThinkDelay": 1.2,
+			"TurnTimeout": 15.0,
+			"Verbose": true,
+		},
+	}
+
+func setup(manager, config) -> void:
+	mpe = manager
+	cfg = config
+	enabled = cfg.get_value("Bots", "Enabled", true)
+	auto_seat = cfg.get_value("Bots", "AutoSeat", true)
+	max_bots = cfg.get_value("Bots", "MaxBots", 3)
+	reserve_seats = cfg.get_value("Bots", "ReserveSeats", 0)
+	verbose = cfg.get_value("Bots", "Verbose", true)
+	_rng.randomize()
+	print("[bots] Bot Seats ready (host side): max %d, reserve %d, auto seat=%s, enabled=%s" % [
+		max_bots, reserve_seats, str(auto_seat), str(enabled)])
+	mpe.flog("[bots] Bot Seats ready (host side): max %d, reserve %d, auto seat=%s, enabled=%s" % [
+		max_bots, reserve_seats, str(auto_seat), str(enabled)])
+
+func tick() -> void:
+	if !enabled:
+		_hide_button()
+		return
+	if mpe.intermediary == null:
+		_reset_match()
+		_lobby_tick()
+		return
+	_hide_button()
+	if !mpe.is_host():
+		return
+	_feed_arrivals()
+	_sync_seats()
+	_cleanup_members()
+	_drive_items()
+
+# --- the lobby button ------------------------------------------------------
+
+func _lobby_tick() -> void:
+	var steam = mpe.steam_node()
+	var ui = mpe.lobby_ui()
+	if steam == null or ui == null:
+		_hide_button()
+		var now = _now()
+		if _away_since < 0.0:
+			_away_since = now
+		elif now - _away_since > 2.5:
+			_forget_table()
+		return
+	_away_since = -1.0
+
+	if int(steam.get("LOBBY_ID")) == 0:
+		_hide_button()
+		_forget_table()
+		return
+
+	if mpe.get_steam_id() != mpe.get_host_id():
+		_hide_button()
+		return
+
+	if auto_seat and !_wanted and _bot_ids.is_empty():
+		_wanted = true
+
+	_show_button()
+	if _wanted:
+		_ensure_bots(ui)
+	else:
+		_clear_bots(ui)
+
+func _show_button() -> void:
+	if _layer == null:
+		_build_button()
+	if _layer == null:
+		return
+	_layer.visible = true
+	var label = "REMOVE BOTS" if !_bot_ids.is_empty() else "ADD BOTS"
+	if _button != null and _button_label != label:
+		_button.text = label
+		_button_label = label
+
+func _hide_button() -> void:
+	if _layer != null:
+		_layer.visible = false
+
+func _build_button() -> void:
+	_layer = CanvasLayer.new()
+	_layer.name = "MPE_BotSeats"
+	_layer.layer = 100
+	add_child(_layer)
+
+	_button = Button.new()
+	_button.name = "AddBots"
+	_button.text = "ADD BOTS"
+	_button_label = "ADD BOTS"
+	_button.focus_mode = Control.FOCUS_NONE
+	_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_button.size = BUTTON_SIZE
+	_button.custom_minimum_size = BUTTON_SIZE
+	_button.add_theme_font_size_override("font_size", 26)
+	_button.add_theme_color_override("font_color", Color(0.92, 0.90, 0.85))
+
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = Color(0.09, 0.09, 0.09, 0.92)
+	normal.border_color = Color(0.38, 0.36, 0.32, 1.0)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(4)
+	_button.add_theme_stylebox_override("normal", normal)
+
+	var hover = normal.duplicate()
+	hover.bg_color = Color(0.17, 0.17, 0.15, 0.96)
+	_button.add_theme_stylebox_override("hover", hover)
+
+	var pressed = normal.duplicate()
+	pressed.bg_color = Color(0.04, 0.04, 0.04, 0.98)
+	_button.add_theme_stylebox_override("pressed", pressed)
+
+	_button.pressed.connect(_on_button_pressed)
+	_layer.add_child(_button)
+	_place_button()
+	mpe.flog("[lobby] bot button created")
+
+# Bottom-left, anchored so it survives any window size.
+func _place_button() -> void:
+	if _button == null:
+		return
+	_button.anchor_left = 0.0
+	_button.anchor_right = 0.0
+	_button.anchor_top = 1.0
+	_button.anchor_bottom = 1.0
+	_button.offset_left = BUTTON_MARGIN.x
+	_button.offset_right = BUTTON_MARGIN.x + BUTTON_SIZE.x
+	_button.offset_top = -(BUTTON_MARGIN.y + BUTTON_SIZE.y)
+	_button.offset_bottom = -BUTTON_MARGIN.y
+
+func _on_button_pressed() -> void:
+	var ui = mpe.lobby_ui()
+	if ui == null:
+		return
+	if !_bot_ids.is_empty():
+		mpe.flog("[lobby] button: removing bots")
+		_wanted = false
+		_clear_bots(ui)
+	else:
+		mpe.flog("[lobby] button: adding bots")
+		_wanted = true
+		_ensure_bots(ui)
+
+# --- lobby membership ------------------------------------------------------
+
+func _ensure_bots(ui) -> void:
+	var steam = mpe.steam_node()
+	if steam == null:
+		return
+	var members = mpe.lobby_members()
+	var versions = mpe.versions_checked()
+	if members == null or versions == null:
+		return
+
+	var humans := 0
+	for member in members:
+		if !(int(member.get("steam_id")) in _known_ids):
+			humans += 1
+
+	var free = maxi(0, MAX_SEATS - humans - clampi(reserve_seats, 0, MAX_SEATS - 1))
+	var want = clampi(max_bots, 0, free)
+
+	while _bot_ids.size() > want:
+		var dropped = _bot_ids.pop_back()
+		_names.erase(dropped)
+	while _bot_ids.size() < want:
+		var id = _next_free_id(members)
+		if id == 0:
+			break
+		_bot_ids.append(id)
+		_names[id] = _pick_name()
+
+	var changed := false
+	for id in _bot_ids:
+		if _member_index(members, id) < 0:
+			members.append({"steam_id": id, "steam_name": str(_names.get(id, "Bot"))})
+			changed = true
+		if !(id in versions):
+			versions.append(id)
+			changed = true
+
+	for member in members.duplicate():
+		var id = int(member.get("steam_id"))
+		if (id in _known_ids) and !(id in _bot_ids):
+			members.erase(member)
+			if id in versions:
+				versions.erase(id)
+			changed = true
+
+	if changed:
+		ui.UpdatePlayerList()
+		if verbose:
+			mpe.flog("[lobby] %d bot(s) seated: %s" % [_bot_ids.size(), _name_list()])
+
+func _clear_bots(ui) -> void:
+	var members = mpe.lobby_members()
+	var versions = mpe.versions_checked()
+	if members == null:
+		return
+	var changed := false
+	for member in members.duplicate():
+		var id = int(member.get("steam_id"))
+		if id in _known_ids:
+			members.erase(member)
+			changed = true
+	for id in _bot_ids:
+		if versions != null and id in versions:
+			versions.erase(id)
+			changed = true
+	_bot_ids.clear()
+	_names.clear()
+	if changed:
+		ui.UpdatePlayerList()
+		mpe.flog("[lobby] bots removed from the table")
+
+func _forget_table() -> void:
+	if mpe.intermediary != null:
+		return
+	# Still in a Steam lobby: the table is only forgotten when the host leaves it.
+	var steam = mpe.steam_node()
+	if steam != null and int(steam.get("LOBBY_ID")) != 0:
+		return
+	_wanted = false
+	_bot_ids.clear()
+	_names.clear()
+	_known_ids.clear()
+	_named_ids.clear()
+	_away_since = -1.0
+
+func _next_free_id(members) -> int:
+	var guard := 0
+	while guard < 1000:
+		guard += 1
+		var id = _next_id
+		_next_id += 1
+		if id in _known_ids:
+			continue
+		if _member_index(members, id) >= 0:
+			continue
+		_known_ids.append(id)
+		return id
+	return 0
+
+# BotNames.Pick: a name nobody at the table is using, or a numbered fallback
+# once the pool runs dry.
+func _pick_name() -> String:
+	var used = _names.values()
+	var free := []
+	for candidate_name in BOT_NAMES:
+		if !(candidate_name in used):
+			free.append(candidate_name)
+	if free.is_empty():
+		while true:
+			var candidate = "BOT %d" % _next_number
+			_next_number += 1
+			if !(candidate in used):
+				return candidate
+	return free[_rng.randi_range(0, free.size() - 1)]
+
+func _member_index(members, id : int) -> int:
+	for i in range(members.size()):
+		if int(members[i].get("steam_id")) == id:
+			return i
+	return -1
+
+func _name_list() -> String:
+	var parts := []
+	for id in _bot_ids:
+		parts.append(str(_names.get(id, "?")))
+	return ", ".join(parts)
+
+# --- the match -------------------------------------------------------------
+
+# MemberChecker waits for one report per lobby member before it hands the table
+# to SetupDictionary. A fake id will never send one, so the host sends it for
+# them - the same thing the "member joined list" packet does.
+func _feed_arrivals() -> void:
+	var checker = mpe.member_checker()
+	if checker == null:
+		return
+	# A new mp_main means a new gate: nothing has arrived for this one yet.
+	if !is_same(checker, _checker):
+		_checker = checker
+		_arrived_fed.clear()
+	if bool(checker.get("fs")):
+		return
+	var members = mpe.lobby_members()
+	if members == null:
+		return
+	for id in _bot_ids:
+		if _arrived_fed.has(id):
+			continue
+		if _member_index(members, id) < 0:
+			continue
+		checker.MemberJoinedList(id)
+		_arrived_fed[id] = true
+		mpe.flog("[lobby] %s reached the table" % str(_names.get(id, "bot")))
+
+func _sync_seats() -> void:
+	for props in mpe.seats():
+		if props == null or !is_instance_valid(props):
+			continue
+		var id = int(props.get("user_id"))
+		if !(id in _bot_ids):
+			continue
+		# SetupInstances names every seat from Steam, which cannot answer for a
+		# made-up id, so the name is written again here.
+		var wanted_name = str(_names.get(id, "Bot"))
+		if str(props.get("user_name")) != wanted_name:
+			props.set("user_name", wanted_name)
+		props.set("cpu_enabled", true)
+		if !_named_ids.has(id):
+			_named_ids[id] = true
+			mpe.flog("[bots] seat %d is %s" % [int(props.get("socket_number")), wanted_name])
+
+# Bots are not real Steam peers. Leaving them in LOBBY_MEMBERS would make every
+# broadcast in the match try to send P2P packets to ids Steam has never heard of,
+# and a lobby refresh (get_lobby_members rebuilds the list from Steam) would look
+# like all the bots left at once and tear their seats down. Once the game has
+# read the list and seated everybody, they only need to exist as seats.
+func _cleanup_members() -> void:
+	if _members_cleaned or _bot_ids.is_empty():
+		return
+	var has_seats := false
+	for props in mpe.seats():
+		if props != null and int(props.get("user_id")) in _bot_ids:
+			has_seats = true
+			break
+	if !has_seats:
+		return
+	var members = mpe.lobby_members()
+	if members != null:
+		for member in members.duplicate():
+			if int(member.get("steam_id")) in _known_ids:
+				members.erase(member)
+	_members_cleaned = true
+	mpe.flog("[bots] %d bot(s) playing host side" % _bot_ids.size())
+
+func _reset_match() -> void:
+	if mpe.intermediary == null and _members_cleaned:
+		_members_cleaned = false
+		_arrived_fed.clear()
+		_named_ids.clear()
+		_grab.clear()
+
+# --- item phases -----------------------------------------------------------
+
+# A human client calls GrabItemRequest / PlaceItemRequest from its briefcase UI.
+# The host can issue the same requests for a bot's socket, and the game's
+# non-owner branch then plays the hands, moves the item out of the case, fills
+# the bot's grid and registers the inventory - so bots really take items.
+func _drive_items() -> void:
+	var gs = mpe.game_state
+	if gs == null:
+		return
+	if !bool(gs.get("MAIN_item_grabbing_in_progress")):
+		if !_grab.is_empty():
+			mpe.flog("[items] grab phase closed")
+		_grab.clear()
+		return
+
+	var now = _now()
+	for props in mpe.seats():
+		if props == null or !is_instance_valid(props):
+			continue
+		if !(int(props.get("user_id")) in _bot_ids):
+			continue
+		var socket = int(props.get("socket_number"))
+
+		# The item phase also runs when the shotgun is reloaded mid-round, and a
+		# dead seat can still be flagged. Driving grabs there plays the briefcase
+		# and hand animations, which stands the corpse back up.
+		if int(props.get("health_current")) <= 0:
+			if bool(props.get("is_grabbing_items")):
+				props.set("is_grabbing_items", false)
+				mpe.flog("[items] dead bot on socket %d - leaving its briefcase alone" % socket)
+			_grab.erase(socket)
+			continue
+
+		if !bool(props.get("is_grabbing_items")):
+			_grab.erase(socket)
+			continue
+
+		if !_grab.has(socket):
+			_grab[socket] = {"since": now, "next_at": now + GRAB_OPEN_SECONDS}
+			mpe.flog("[items] bot on socket %d starts to grab" % socket)
+			continue
+
+		var state = _grab[socket]
+		if now - float(state["since"]) > GRAB_PHASE_TIMEOUT:
+			mpe.flog("[items] bot on socket %d did not finish its grab phase - closing it" % socket)
+			props.set("is_grabbing_items", false)
+			_grab.erase(socket)
+			continue
+		if now < float(state["next_at"]):
+			continue
+
+		if !bool(props.get("is_holding_item_to_place")):
+			if gs.GetItemToGrab(props, false) == null:
+				mpe.flog("[items] bot on socket %d has nothing left to take" % socket)
+				props.set("is_grabbing_items", false)
+				var manager = props.get("item_manager")
+				if manager != null and manager.has_method("EndItemGrabbingAfterNonEligible"):
+					manager.EndItemGrabbingAfterNonEligible()
+				_grab.erase(socket)
+				gs.CheckIfItemGrabbingFinishedForAllUsers()
+				continue
+			if mpe.request("grab item request", 17, {"sent_from_socket": socket}):
+				state["next_at"] = now + GRAB_STEP_SECONDS
+			else:
+				state["next_at"] = now + 1.5
+			continue
+
+		var grid = _first_free_grid(gs, socket)
+		if grid < 0:
+			mpe.flog("[items] bot on socket %d has no free grid slot - closing its grab phase" % socket)
+			props.set("is_grabbing_items", false)
+			_grab.erase(socket)
+			continue
+		if mpe.request("place item request", 19, {"sent_from_socket": socket, "local_grid_index": grid}):
+			# The game closes the phase itself on the last placement; that one runs
+			# the briefcase return too, so it needs a beat longer.
+			var was_last = !bool(props.get("is_grabbing_items"))
+			state["next_at"] = now + GRAB_PLACE_SECONDS + (0.3 if was_last else 0.0)
+		else:
+			state["next_at"] = now + 1.5
+
+func _first_free_grid(gs, socket : int) -> int:
+	var inventory = gs.get("MAIN_inventory_by_socket")
+	if inventory == null or socket < 0 or socket >= inventory.size():
+		return -1
+	for i in range(inventory[socket].size()):
+		var slot = inventory[socket][i]
+		if slot == null or (slot is Dictionary and slot.is_empty()):
+			return i
+	return -1
+
+# --- small helpers ---------------------------------------------------------
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+func bot_ids() -> Array:
+	return _bot_ids.duplicate()
+
+func is_bot_id(user_id : int) -> bool:
+	return user_id in _bot_ids
+
+func bot_name(user_id : int) -> String:
+	return str(_names.get(user_id, "Bot"))
+
+func bot_properties() -> Array:
+	var out := []
+	for props in mpe.seats():
+		if props != null and is_instance_valid(props) and int(props.get("user_id")) in _bot_ids:
+			out.append(props)
+	return out

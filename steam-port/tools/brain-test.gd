@@ -1,0 +1,353 @@
+extends SceneTree
+
+# Unit tests for mods/bot_brain.gd (the BotBrain.cs port).
+#
+# The decisions are pure functions of a table snapshot and a mind, so they can be
+# exercised without the game: a Dictionary stands in for MP_GameStateManager and
+# a stub stands in for BotMind. Anything that sends a request needs the live host
+# funnel and is not covered here.
+#
+# Run it with tools/run-tests.sh, or by hand from a throwaway Godot 4.1 project
+# that has this file at res://brain_test.gd and the mods at res://mods/:
+#
+#   godot --headless --path <project> --script res://brain_test.gd
+
+# A mind whose count can be dictated, so a decision can be tested for its exact
+# reasons rather than for luck.
+class FakeMind:
+	var live := 1
+	var blank := 1
+	var is_uncertain := false
+	var known := false
+	var known_type := "blank"
+	var phone_tells := true
+
+	func live_left() -> int: return live
+	func blank_left() -> int: return blank
+	func live_at_most() -> int: return live
+	func live_at_least() -> int: return live
+	func blank_at_least() -> int: return blank
+	func blank_at_most() -> int: return blank
+	func remaining() -> int: return live + blank
+	func uncertain() -> bool: return is_uncertain
+	func live_chance() -> float: return 0.5
+	func top_known() -> Dictionary: return {"known": known, "type": known_type}
+	func phone_would_tell(_shells : int) -> bool: return phone_tells
+	func summary() -> String: return "fake"
+	func begin_turn() -> void: pass
+
+const HANDSaw := 1
+const MAGNIFIER := 2
+const JAMMER := 3
+const CIGARETTE := 4
+const BEER := 5
+const PHONE := 6
+const MEDICINE := 7
+const ADRENALINE := 8
+const INVERTER := 9
+const REMOTE := 10
+
+var brain = null
+var failures := 0
+var checks := 0
+
+func _init() -> void:
+	var script = load("res://mods/bot_brain.gd")
+	if script == null:
+		print("could not load bot_brain.gd")
+		quit(2)
+		return
+	brain = script.new()
+	brain.verbose = false
+
+	test_magnifier_chance()
+	test_choose_shot_target()
+	test_pick_opponent()
+	test_pick_glances()
+	test_find_steal_target()
+	test_find_jammer_target()
+	test_next_player_dangerous()
+	test_choose_item()
+	test_glance_seconds()
+
+	print("")
+	print("%d checks, %d failure(s)" % [checks, failures])
+
+	# The brain is a Node; freeing it keeps the engine's shutdown quiet.
+	if brain != null:
+		brain.free()
+	quit(0 if failures == 0 else 1)
+
+# --- helpers ---------------------------------------------------------------
+
+func check(condition : bool, label : String) -> void:
+	checks += 1
+	if !condition:
+		failures += 1
+		print("FAIL: " + label)
+
+func near(a : float, b : float) -> bool:
+	return absf(a - b) < 0.0001
+
+func mind(live : int, blank : int, known := false, known_type := "blank", uncertain := false) -> FakeMind:
+	var m = FakeMind.new()
+	m.live = live
+	m.blank = blank
+	m.known = known
+	m.known_type = known_type
+	m.is_uncertain = uncertain
+	return m
+
+# socket, health, items, jammed, health_start
+func seat(socket : int, health : int, items := [], jammed := false, health_start := -1) -> Dictionary:
+	var slots := {}
+	for i in range(items.size()):
+		if int(items[i]) > 0:
+			slots[i] = int(items[i])
+	return {
+		"socket": socket,
+		"health": health,
+		"health_start": health if health_start < 0 else health_start,
+		"dead": health <= 0,
+		"jammed": jammed,
+		"slots": slots,
+	}
+
+func game_state(gun : Array, sawed := false, order := "CW", turn := 0) -> Dictionary:
+	return {
+		"MAIN_active_sequence_dict": {"sequence_in_shotgun": gun},
+		"MAIN_barrel_sawed_off": sawed,
+		"MAIN_active_turn_order": order,
+		"MAIN_active_current_turn_socket": turn,
+	}
+
+# --- magnifier -------------------------------------------------------------
+
+func test_magnifier_chance() -> void:
+	check(near(brain.magnifier_chance(mind(2, 2)), 0.95), "level count makes the glass a sure thing")
+	check(near(brain.magnifier_chance(mind(3, 2)), 0.45), "one round apart halves the glass")
+	check(near(brain.magnifier_chance(mind(4, 2)), 0.2), "two apart keeps the glass for later")
+	check(near(brain.magnifier_chance(mind(5, 2)), 0.08), "a lopsided count saves the glass")
+	check(near(brain.magnifier_chance(mind(2, 3, false, "blank", true)), 0.55),
+		"an uncertain count still looks")
+
+# --- choosing a target -----------------------------------------------------
+
+func test_choose_shot_target() -> void:
+	var table = [seat(0, 2), seat(1, 2), seat(2, 2)]
+
+	check(brain.choose_shot_target(mind(1, 1, true, "blank"), {}, 0, table) == 0,
+		"a named blank is fired at its own head")
+	var live_target = brain.choose_shot_target(mind(1, 1, true, "live"), {}, 0, table)
+	check(live_target != 0, "a named live round goes at somebody else")
+
+	var empty_gun = mind(0, 2, false, "blank", true)
+	check(brain.choose_shot_target(empty_gun, {}, 0, [seat(0, 1), seat(1, 2)]) == 0,
+		"with no live rounds left a one-health bot still shoots itself")
+
+	var risky = [seat(0, 1), seat(1, 2), seat(2, 2)]
+	check(brain.choose_shot_target(mind(1, 1, false, "blank", true), {}, 0, risky) != 0,
+		"a one-health bot never gambles on itself")
+
+	var blank_heavy = [seat(0, 2), seat(1, 2), seat(2, 2)]
+	check(brain.choose_shot_target(mind(1, 3, false, "blank", true), {}, 0, blank_heavy) == 0,
+		"blanks outnumbering live rounds is worth its own head")
+
+	# A dead seat is not a target.
+	var with_dead = [seat(0, 2), seat(1, 0), seat(2, 2), seat(3, 2)]
+	var pick = brain.choose_shot_target(mind(1, 1, true, "live"), {}, 0, with_dead)
+	check(pick != 1 and pick != 0, "dead seats are never shot at")
+
+# --- opponent scoring ------------------------------------------------------
+
+func test_pick_opponent() -> void:
+	var table = [seat(0, 2), seat(1, 0), seat(2, 3), seat(3, 2)]
+	for i in range(30):
+		var pick = brain.pick_opponent(table, 0)
+		check(pick != 0 and pick != 1, "pick_opponent avoids itself and the dead")
+	check(brain.pick_opponent([seat(0, 2), seat(1, 0)], 0) == 0,
+		"with only dead opponents the bot falls back to itself")
+
+# --- looking around --------------------------------------------------------
+
+func test_pick_glances() -> void:
+	# Two seats besides the victim, so a sweep can always be steered off it: the
+	# original only swaps the last look when another seat is available to take it.
+	var table = [seat(0, 2), seat(1, 2), seat(2, 2), seat(3, 2)]
+	var bad := 0
+	var bad_target := 0
+	var bad_repeat := 0
+	var too_many := 0
+	for i in range(400):
+		var glances = brain.pick_glances(0, 2, table)
+		if glances.size() > 3:
+			too_many += 1
+		for g in glances:
+			if int(g) == 0:
+				bad += 1
+		if glances.size() > 0 and int(glances[glances.size() - 1]) == 2:
+			bad_target += 1
+		for j in range(1, glances.size()):
+			if int(glances[j]) == int(glances[j - 1]):
+				bad_repeat += 1
+	check(bad == 0, "a sweep never looks at itself")
+	check(too_many == 0, "a sweep is at most three looks")
+	check(bad_target == 0, "a sweep does not come to rest on the victim")
+	# The original retries a repeat up to six times, so a repeat is possible, just rare.
+	check(bad_repeat < 15, "consecutive looks almost never repeat a seat (%d in 400 sweeps)" % bad_repeat)
+	check(brain.pick_glances(0, 1, [seat(0, 2)]) == [], "alone at the table there is nothing to sweep")
+	var with_dead = [seat(0, 2), seat(1, 2), seat(2, 0), seat(3, 2)]
+	var dead_bad := 0
+	for i in range(200):
+		for g in brain.pick_glances(0, 1, with_dead):
+			if int(g) == 2:
+				dead_bad += 1
+	check(dead_bad == 0, "a sweep never looks at a dead seat")
+
+func test_glance_seconds() -> void:
+	var low := 99.0
+	var high := 0.0
+	for i in range(200):
+		var value = brain.glance_seconds()
+		low = minf(low, value)
+		high = maxf(high, value)
+	check(low >= 0.3 and high <= 3.0, "glances last between a flick and a long look")
+
+# --- stealing --------------------------------------------------------------
+
+func test_find_steal_target() -> void:
+	var live_top = mind(1, 1, true, "live")
+
+	var victim_with_saw = [seat(0, 2), seat(1, 2, [HANDSaw, 0])]
+	var steal = brain.find_steal_target(live_top, 0, victim_with_saw, false)
+	check(bool(steal["found"]) and int(steal["type"]) == HANDSaw, "a saw is worth taking for a known live round")
+	check(int(steal["victim"]) == 1 and int(steal["grid"]) == 0, "the steal names the victim and the slot")
+
+	var sawed_steal = brain.find_steal_target(live_top, 0, victim_with_saw, true)
+	check(!bool(sawed_steal["found"]), "a saw is not taken when the barrel is already cut")
+
+	var blank_top = mind(1, 1, true, "blank")
+	var victim_with_inverter = [seat(0, 2), seat(1, 2, [INVERTER])]
+	var inverter_steal = brain.find_steal_target(blank_top, 0, victim_with_inverter, false)
+	check(bool(inverter_steal["found"]) and int(inverter_steal["type"]) == INVERTER,
+		"an inverter is worth taking for a known blank")
+
+	var blind = mind(2, 2, false, "blank", true)
+	var victim_with_beer = [seat(0, 2), seat(1, 2, [BEER])]
+	var beer_steal = brain.find_steal_target(blind, 0, victim_with_beer, false)
+	check(bool(beer_steal["found"]) and int(beer_steal["type"]) == BEER,
+		"a beer is worth taking while the chamber is unknown")
+
+	var junk = [seat(0, 2), seat(1, 2, [ADRENALINE, JAMMER, MEDICINE])]
+	check(!bool(brain.find_steal_target(blind, 0, junk, false)["found"]),
+		"adrenaline, jammers and medicine are never stolen")
+
+	var own_items = [seat(0, 2, [BEER]), seat(1, 2)]
+	check(!bool(brain.find_steal_target(blind, 0, own_items, false)["found"]),
+		"a bot does not steal from itself")
+
+	var scratch = [seat(0, 3), seat(1, 2, [CIGARETTE])]
+	check(!bool(brain.find_steal_target(blind, 0, scratch, false)["found"]),
+		"a full-health bot does not spend adrenaline on a cigarette")
+
+# --- jamming ---------------------------------------------------------------
+
+func test_find_jammer_target() -> void:
+	var gs = game_state(["live", "blank"], false, "CW", 0)
+	var table = [seat(0, 2), seat(1, 3, [BEER, BEER, BEER, BEER]), seat(2, 1), seat(3, 0)]
+	var jam = brain.find_jammer_target(gs, 0, table)
+	check(bool(jam["found"]) and int(jam["target"]) == 1, "the jammer takes the loaded player next in order")
+
+	var jammed = [seat(0, 2), seat(1, 3, [BEER], true), seat(2, 1), seat(3, 0)]
+	var other = brain.find_jammer_target(gs, 0, jammed)
+	check(bool(other["found"]) and int(other["target"]) == 2, "an already jammed seat is skipped")
+
+	var nobody = [seat(0, 2), seat(1, 3, [BEER], true), seat(2, 1, [], true)]
+	check(!bool(brain.find_jammer_target(gs, 0, nobody)["found"]), "no eligible target means no jam")
+
+# --- turn order ------------------------------------------------------------
+
+func test_next_player_dangerous() -> void:
+	var clockwise = game_state(["live"], false, "CW", 0)
+	var counter = game_state(["live"], false, "CCW", 0)
+
+	check(bool(brain.next_player_is_dangerous(clockwise, 0, [seat(0, 2), seat(1, 2, [BEER, BEER, BEER, BEER])])["found"]),
+		"a full case makes the next player dangerous")
+	check(bool(brain.next_player_is_dangerous(clockwise, 0, [seat(0, 2), seat(1, 3)])["found"]),
+		"three health makes the next player dangerous")
+	check(!bool(brain.next_player_is_dangerous(clockwise, 0, [seat(0, 2), seat(1, 1, [BEER])])["found"]),
+		"a healthy nobody is not worth flipping the order for")
+	check(!bool(brain.next_player_is_dangerous(clockwise, 0, [seat(0, 2), seat(1, 0)])["found"]),
+		"the dead are not dangerous")
+	check(bool(brain.next_player_is_dangerous(counter, 0, [seat(0, 2), seat(3, 3)])["found"]),
+		"a counter-clockwise table hands the turn backwards")
+
+# --- item choice -----------------------------------------------------------
+
+# Which slot the brain points at, for a case and a table.
+func pick_item(case : Array, m, gs, table : Array, socket := 0) -> int:
+	var held := []
+	for i in range(case.size()):
+		if int(case[i]) > 0:
+			held.append({"grid": i, "id": int(case[i])})
+	var index = brain.choose_item(held, m, gs, socket, table)
+	return -1 if index < 0 else int(held[index]["id"])
+
+func test_choose_item() -> void:
+	var gs = game_state(["live", "blank", "blank"])
+	var table = [seat(0, 2, [], false, 3), seat(1, 2), seat(2, 2)]
+	check(pick_item([CIGARETTE], mind(1, 1, false, "blank", true), gs, table, 0) == CIGARETTE,
+		"a wounded bot smokes")
+
+	var healthy = [seat(0, 3, [], false, 3), seat(1, 2), seat(2, 2)]
+	check(pick_item([CIGARETTE], mind(1, 1, true, "live"), gs, healthy, 0) == -1,
+		"a scratch on three health is not worth a cigarette first")
+
+	var live_top = mind(1, 1, true, "live")
+	check(pick_item([HANDSaw], live_top, gs, [seat(0, 2), seat(1, 3)], 0) == HANDSaw,
+		"a known live round and a saw is damage nobody can argue with")
+
+	var sawed_gs = game_state(["live", "blank"], true)
+	check(pick_item([HANDSaw], live_top, sawed_gs, [seat(0, 2), seat(1, 3)], 0) == -1,
+		"a cut barrel is not cut twice")
+
+	var blank_top = mind(1, 1, true, "blank")
+	check(pick_item([INVERTER], blank_top, gs, [seat(0, 2), seat(1, 2)], 0) == INVERTER,
+		"a known blank is turned live")
+
+	var blind = mind(2, 2, false, "blank", true)
+
+	# Both of these are deliberate habits, not rules, so they are checked as a rate.
+	var level = mind(2, 2)
+	var looks := 0
+	for i in range(400):
+		if pick_item([MAGNIFIER], level, gs, [seat(0, 2), seat(1, 2)], 0) == MAGNIFIER:
+			looks += 1
+	check(looks > 300, "a level count is exactly what the glass settles")
+
+	var long_gun = game_state(["live", "blank", "blank", "live"])
+	var calls := 0
+	for i in range(400):
+		if pick_item([PHONE], blind, long_gun, [seat(0, 2), seat(1, 2)], 0) == PHONE:
+			calls += 1
+	check(calls > 250, "a phone is used when it can actually name a round")
+
+	var short_gun = game_state(["live", "blank"])
+	check(pick_item([PHONE, BEER], blind, short_gun, [seat(0, 2), seat(1, 2)], 0) == BEER,
+		"with two shells left the phone is a wasted call, and the beer is not")
+
+	check(pick_item([BEER], mind(1, 1, true, "live"), gs, [seat(0, 2), seat(1, 2)], 0) == -1,
+		"a beer is kept when the chamber is named")
+
+	var loaded_bench = [seat(0, 2), seat(1, 3, [BEER])]
+	var flip_gs = game_state(["blank", "blank"], true)
+	check(pick_item([BEER, REMOTE], mind(1, 1, true, "live"), flip_gs, loaded_bench, 0) == REMOTE,
+		"the remote flips the order away from whoever is running the table")
+
+	var thief_table = [seat(0, 2), seat(1, 2, [MAGNIFIER])]
+	var jammed_table = [seat(0, 2), seat(1, 2, [MAGNIFIER], true), seat(2, 2, [], true)]
+	check(pick_item([ADRENALINE], blind, gs, jammed_table, 0) == ADRENALINE,
+		"adrenaline is spent when there is something worth taking")
+
+	check(pick_item([], blind, gs, table, 0) == -1, "an empty case asks for nothing")
+	check(pick_item([MEDICINE], blind, gs, table, 0) == -1, "medicine is not in this build and is never spent")

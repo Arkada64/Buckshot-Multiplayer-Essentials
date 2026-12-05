@@ -24,3 +24,13 @@ __pycache__/
 audio_all.txt
 strings.txt
 types_all.txt
+
+# The Steam edition ships its mod sources and build tools as repository
+# content: they are read at launch, not a local toolchain to keep out of git.
+!steam-port/tools/
+!steam-port/tools/*.py
+!steam-port/tools/*.sh
+
+# The patched executable is the game's own data plus one script. Build it from
+# your install; never commit or distribute it.
+steam-port/build/
