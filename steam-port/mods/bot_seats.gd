@@ -72,10 +72,6 @@ var mpe = null
 var cfg = null
 
 var enabled := true
-# Off by default, the way AutoFill is off on Xbox: get the player's friends in
-# first, then add bots from the lobby button. AutoSeat=true still works, but it
-# seats them once, when the lobby opens.
-var auto_seat := false
 var max_bots := 3
 var reserve_seats := 0
 var verbose := true
@@ -89,10 +85,6 @@ var _label : Label = null
 var _ui_state := ""
 
 # --- seat bookkeeping ------------------------------------------------------
-# _auto_seat_done: the one-shot AutoSeat has already run for this lobby. Without
-# it, emptying the seats re-armed AutoSeat and the bots rejoined on the next
-# frame, which made REMOVE BOTS impossible to use.
-var _auto_seat_done := false
 # _known_ids is every fake id this session has minted (so a leftover member row
 # is still recognised as a bot); _bot_ids is the ones it currently seats.
 var _known_ids : Array = []
@@ -114,7 +106,6 @@ func default_config() -> Dictionary:
 	return {
 		"Bots": {
 			"Enabled": true,
-			"AutoSeat": false,
 			"MaxBots": 3,
 			"ReserveSeats": 0,
 			"ThinkDelay": 1.2,
@@ -127,15 +118,14 @@ func setup(manager, config) -> void:
 	mpe = manager
 	cfg = config
 	enabled = cfg.get_value("Bots", "Enabled", true)
-	auto_seat = cfg.get_value("Bots", "AutoSeat", false)
 	max_bots = cfg.get_value("Bots", "MaxBots", 3)
 	reserve_seats = cfg.get_value("Bots", "ReserveSeats", 0)
 	verbose = cfg.get_value("Bots", "Verbose", true)
 	_rng.randomize()
-	print("[bots] Bot Seats ready (host side): max %d, reserve %d, auto seat=%s, enabled=%s" % [
-		max_bots, reserve_seats, str(auto_seat), str(enabled)])
-	mpe.flog("[bots] Bot Seats ready (host side): max %d, reserve %d, auto seat=%s, enabled=%s" % [
-		max_bots, reserve_seats, str(auto_seat), str(enabled)])
+	print("[bots] Bot Seats ready (host side): max %d, reserve %d, enabled=%s" % [
+		max_bots, reserve_seats, str(enabled)])
+	mpe.flog("[bots] Bot Seats ready (host side): max %d, reserve %d, enabled=%s" % [
+		max_bots, reserve_seats, str(enabled)])
 
 func tick() -> void:
 	if !enabled:
@@ -177,15 +167,11 @@ func _lobby_tick() -> void:
 		_hide_button("this player is not the host (%d, host %d)" % [mpe.get_steam_id(), mpe.get_host_id()])
 		return
 
-	if auto_seat and !_auto_seat_done:
-		_auto_seat_done = true
-		_wanted = true
-
-	_show_button(ui)
 	if _wanted:
 		_ensure_bots(ui)
 	else:
 		_clear_bots(ui)
+	_show_button(ui)
 
 func _show_button(ui) -> void:
 	if !is_instance_valid(_label) or _label.get_parent() == null:
@@ -254,6 +240,7 @@ func _on_button_pressed() -> void:
 		mpe.flog("[lobby] button: adding bots")
 		_wanted = true
 		_ensure_bots(ui)
+	_show_button(ui)
 
 # --- lobby membership ------------------------------------------------------
 
@@ -335,7 +322,6 @@ func _forget_table() -> void:
 	if steam != null and int(steam.get("LOBBY_ID")) != 0:
 		return
 	_wanted = false
-	_auto_seat_done = false
 	_label = null
 	_bot_ids.clear()
 	_names.clear()

@@ -101,7 +101,7 @@ class Lobby:
 	var start : Label = null
 	var mod = null
 
-	func _init(auto : bool) -> void:
+	func _init() -> void:
 		start = Row.make()
 		column.add_child(start)
 		ui.ui_button_start_game = start
@@ -110,11 +110,10 @@ class Lobby:
 		mod = BotSeats.new()
 		mod.mpe = manager
 		mod.max_bots = 3
-		mod.auto_seat = auto
 
 # The lobby's own column holds one row more, one row lower, in its own style.
 func test_placement() -> void:
-	var lobby := Lobby.new(true)
+	var lobby := Lobby.new()
 	lobby.mod._build_button(lobby.ui)
 	var row = lobby.mod._label
 
@@ -144,33 +143,36 @@ func test_placement() -> void:
 			wired = true
 	check(wired, "pressing it runs the bot button, not start game")
 
-# AutoSeat=true seats them when the lobby opens, and never again.
+# The row seats them on request, and nothing seats them again afterwards.
 func test_remove_sticks() -> void:
-	var lobby := Lobby.new(true)
+	var lobby := Lobby.new()
 	lobby.mod._build_button(lobby.ui)
 
-	lobby.mod._lobby_tick()
-	check(lobby.mod._bot_ids.size() == 3, "three bots seated when the lobby opens")
+	lobby.mod._on_button_pressed()
+	check(lobby.mod._bot_ids.size() == 3, "ADD BOTS seats three")
+	check(lobby.mod._label.text == "REMOVE BOTS", "the row turns into REMOVE BOTS")
 	check(lobby.steam.members.size() == 3, "the player list shows them")
+
+	lobby.mod._lobby_tick()
+	check(lobby.mod._bot_ids.size() == 3, "they stay seated while the lobby is open")
 
 	lobby.mod._on_button_pressed()
 	check(lobby.mod._bot_ids.is_empty(), "REMOVE BOTS empties the seats")
 	check(lobby.steam.members.is_empty(), "the player list is empty again")
 	check(lobby.mod._label.text == "ADD BOTS", "the row offers them again")
+	check(lobby.ui.repaints >= 1, "the player list was repainted")
 
 	for i in 5:
 		lobby.mod._lobby_tick()
-	check(lobby.mod._bot_ids.is_empty(), "they stay removed while the lobby is open")
-	check(lobby.ui.repaints >= 1, "the player list was repainted")
+	check(lobby.mod._bot_ids.is_empty(), "and nothing seats them again on its own")
 
 	lobby.mod._on_button_pressed()
 	check(lobby.mod._bot_ids.size() == 3, "ADD BOTS seats them again on demand")
 
-# AutoSeat off - the default, and the Xbox flow: friends first, bots on request.
-func test_off_by_default() -> void:
-	var lobby := Lobby.new(false)
+# Every lobby opens empty: there is no auto-seat to fill the seats first.
+func test_opens_empty() -> void:
+	var lobby := Lobby.new()
 	lobby.mod._build_button(lobby.ui)
-	check(lobby.mod.auto_seat == false, "AutoSeat is off unless the config turns it on")
 
 	lobby.mod._lobby_tick()
 	check(lobby.mod._bot_ids.is_empty(), "the lobby opens with no bots")
@@ -181,7 +183,7 @@ func test_off_by_default() -> void:
 
 # A human at the table keeps their seat; the bots only take what is left.
 func test_humans_first() -> void:
-	var lobby := Lobby.new(false)
+	var lobby := Lobby.new()
 	lobby.steam.members.append({"steam_id": 76561198000000001, "steam_name": "Arkada"})
 	lobby.steam.versions.append(76561198000000001)
 	lobby.mod._build_button(lobby.ui)
@@ -193,7 +195,7 @@ func test_humans_first() -> void:
 func _initialize() -> void:
 	test_placement()
 	test_remove_sticks()
-	test_off_by_default()
+	test_opens_empty()
 	test_humans_first()
 	print("%d checks, %d failure(s)" % [checks, failures])
 	quit(1 if failures > 0 else 0)

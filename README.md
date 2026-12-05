@@ -46,7 +46,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Bots listed in the lobby | yes | yes |
 | Bots listed in the in-game player tab | yes | no — [why](#why-steam-bots-do-not-show-in-the-player-tab) |
 | Host buttons | `ADD BOTS`, plus `F8`/`F9`/`F10` | an `ADD BOTS` row in the lobby, under `START GAME` (`REMOVE BOTS` once they are seated) |
-| Auto-seat on reaching the lobby | `AutoFill` (off) | `AutoSeat` (off, and one-shot when on) |
+| Auto-seat on reaching the lobby | `AutoFill` (off behind a delay) | none — the `ADD BOTS` row is the only thing that seats a bot |
 | CPU cost of a bot | a whole extra game client inside the host process | a seat — no second client |
 | **Round Randomizer** | yes — pushes the numbers through the game's match-customization message | yes — writes the same numbers into the active match settings before the round rolls |
 | Same defaults (2–10 shells, 35–65% live, 30% lopsided, 1–5 items) | yes | yes |
@@ -102,7 +102,7 @@ cd steam-port
 **Check it loaded.** `%APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log` should end with:
 
    ```
-   [bots] Bot Seats ready (host side): max 3, reserve 0, auto seat=true, enabled=true
+   [bots] Bot Seats ready (host side): max 3, reserve 0, enabled=true
    [brain] ready: think 1.2s, stuck-turn timeout 15s, enabled=true
    [rr] ready: shells 2-10, live 35-65%, items 1-5, overwrite=false, enabled=true
    [mpe] Buckshot Multiplayer Essentials (Steam) ready - 3 mod(s) active
@@ -123,9 +123,9 @@ Editing any of them is a text edit and a restart — no repack, no rebuild, no r
 
 `mods/bot_seats.gd` · `mods/bot_brain.gd` · `mods/bot_mind.gd`
 
-**The lobby row.** The host gets an `ADD BOTS` row in the lobby's own column, one line under `START GAME`, in the lobby's font and size — it is a clone of that row, so it reads as another lobby option rather than a box floating over them. `ADD BOTS` fills the free seats (up to three) and then reads `REMOVE BOTS`, which clears them again and leaves them cleared: the row is the only thing that seats bots unless `AutoSeat` is turned on.
+**The lobby row.** The host gets an `ADD BOTS` row in the lobby's own column, one line under `START GAME`, in the lobby's font and size — it is a clone of that row, so it reads as another lobby option rather than a box floating over them. `ADD BOTS` fills the free seats (up to three) and then reads `REMOVE BOTS`, which clears them again and leaves them cleared. The row is the only thing that seats a bot — there is no auto-seat on this edition.
 
-**The flow is the Xbox one: everyone in, then bots.** Get your friends into the lobby first, then press `ADD BOTS` — a human who joins keeps their seat, and the bots only take what is left (`ReserveSeats` reserves chairs they will not touch). `AutoSeat = true` seats them once, the moment the lobby opens, for a solo host who wants to skip the click; it never re-seats them after you remove them.
+**The flow is the Xbox one: everyone in, then bots.** Get your friends into the lobby first, then press `ADD BOTS` — a human who joins keeps their seat, and the bots only take what is left (`ReserveSeats` reserves chairs they will not touch), and nothing seats a bot until you press that row.
 
 **How they get seated.** A bot is added to the game's own lobby member list, so it appears in the lobby's player rows with its name, and its id is put where the game's START button looks for "this player's version is known" — that is the Xbox edition's `LobbyGate` problem, solved here through the game's own data instead of a code patch. The match then waits for every member to report that it has loaded, which a bot cannot do, so the mod reports it host-side, and the game seats the bots exactly as it seats people: shuffled into sockets with everyone else.
 
@@ -145,7 +145,6 @@ Once the seats exist, the bots leave the lobby member list again. Broadcasts ite
 ```ini
 [Bots]
 Enabled=true          ; master switch for bot seats
-AutoSeat=false        ; seat bots once, when the lobby opens (off: press ADD BOTS)
 MaxBots=3
 ReserveSeats=0        ; seats kept free for friends
 BrainEnabled=true     ; false keeps the bots as idle seats
