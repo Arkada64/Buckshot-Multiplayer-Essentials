@@ -27,6 +27,7 @@ cp mods/*.gd "$PROJECT/mods/"
 cp tools/load-check.gd "$PROJECT/load_check.gd"
 cp tools/mind-test.gd "$PROJECT/mind_test.gd"
 cp tools/brain-test.gd "$PROJECT/brain_test.gd"
+cp tools/lobby-test.gd "$PROJECT/lobby_test.gd"
 cat > "$PROJECT/project.godot" <<'EOF'
 config_version=5
 
@@ -37,7 +38,7 @@ config/features=PackedStringArray("4.1")
 EOF
 
 status=0
-for suite in load_check mind_test brain_test; do
+for suite in load_check mind_test brain_test lobby_test; do
     echo "=== $suite ==="
     "$GODOT" --headless --path "$PROJECT_PATH" --script "res://$suite.gd"
     suite_status=$?

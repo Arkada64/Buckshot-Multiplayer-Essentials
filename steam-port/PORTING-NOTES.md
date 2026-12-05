@@ -53,7 +53,7 @@ an export, `user://` always is.
 | BotSeats | extra Fusion clients in-process | lobby members + seats + client-shaped requests through the host verifier |
 | BotSeatManager | Fusion runners, ready RPCs | lobby membership, arrival reports, item-phase requests |
 | BotNames | `Random.Range` over a pool | same pool, `RandomNumberGenerator` |
-| LobbyBotButton | uGUI canvas overlay | `CanvasLayer` + `Button`, bottom-left |
+| LobbyBotButton | uGUI canvas overlay | clone of the lobby's own `start game` row, one row lower |
 | LobbyGate | Harmony patch on `MPLobbyUIController` | bot ids added to `steam_id_version_checked_array` |
 | BotBrain | Harmony hooks + action requests | requests only, plus polling of public game state |
 | BotMind | pure C# model | pure GDScript model |

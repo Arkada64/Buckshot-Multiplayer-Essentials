@@ -45,8 +45,8 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Bots grab their own items from the briefcase on screen | yes | yes |
 | Bots listed in the lobby | yes | yes |
 | Bots listed in the in-game player tab | yes | no — [why](#why-steam-bots-do-not-show-in-the-player-tab) |
-| Host buttons | `ADD BOTS`, plus `F8`/`F9`/`F10` | `BOT SEATS` (`ADD BOTS` / `REMOVE BOTS`) |
-| Auto-seat on reaching the lobby | `AutoFill` | `AutoSeat` (on by default) |
+| Host buttons | `ADD BOTS`, plus `F8`/`F9`/`F10` | an `ADD BOTS` row in the lobby, under `START GAME` (`REMOVE BOTS` once they are seated) |
+| Auto-seat on reaching the lobby | `AutoFill` (off) | `AutoSeat` (off, and one-shot when on) |
 | CPU cost of a bot | a whole extra game client inside the host process | a seat — no second client |
 | **Round Randomizer** | yes — pushes the numbers through the game's match-customization message | yes — writes the same numbers into the active match settings before the round rolls |
 | Same defaults (2–10 shells, 35–65% live, 30% lopsided, 1–5 items) | yes | yes |
@@ -123,7 +123,9 @@ Editing any of them is a text edit and a restart — no repack, no rebuild, no r
 
 `mods/bot_seats.gd` · `mods/bot_brain.gd` · `mods/bot_mind.gd`
 
-**The lobby button.** The host gets a `BOT SEATS` button in the bottom-left of the multiplayer lobby: `ADD BOTS` seats up to three, `REMOVE BOTS` clears them. With `AutoSeat` on (the default) the bots are already seated by the time you look, so a solo host can just press START.
+**The lobby row.** The host gets an `ADD BOTS` row in the lobby's own column, one line under `START GAME`, in the lobby's font and size — it is a clone of that row, so it reads as another lobby option rather than a box floating over them. `ADD BOTS` fills the free seats (up to three) and then reads `REMOVE BOTS`, which clears them again and leaves them cleared: the row is the only thing that seats bots unless `AutoSeat` is turned on.
+
+**The flow is the Xbox one: everyone in, then bots.** Get your friends into the lobby first, then press `ADD BOTS` — a human who joins keeps their seat, and the bots only take what is left (`ReserveSeats` reserves chairs they will not touch). `AutoSeat = true` seats them once, the moment the lobby opens, for a solo host who wants to skip the click; it never re-seats them after you remove them.
 
 **How they get seated.** A bot is added to the game's own lobby member list, so it appears in the lobby's player rows with its name, and its id is put where the game's START button looks for "this player's version is known" — that is the Xbox edition's `LobbyGate` problem, solved here through the game's own data instead of a code patch. The match then waits for every member to report that it has loaded, which a bot cannot do, so the mod reports it host-side, and the game seats the bots exactly as it seats people: shuffled into sockets with everyone else.
 
@@ -143,7 +145,7 @@ Once the seats exist, the bots leave the lobby member list again. Broadcasts ite
 ```ini
 [Bots]
 Enabled=true          ; master switch for bot seats
-AutoSeat=true         ; seat bots when the host reaches the lobby
+AutoSeat=false        ; seat bots once, when the lobby opens (off: press ADD BOTS)
 MaxBots=3
 ReserveSeats=0        ; seats kept free for friends
 BrainEnabled=true     ; false keeps the bots as idle seats
@@ -571,7 +573,7 @@ For a private lobby with bots and a friend, on either edition:
 
 1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or run `install-steam.bat` (Steam).
 2. Xbox only: install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
-3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox) or `AutoSeat = true` (Steam, already the default).
+3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox), or `ReserveSeats = 1` and press `ADD BOTS` once your friend is in the lobby (Steam).
 4. Leave Round Randomizer at its defaults; the 2–10 shell, 35–65% live spread is what the bots reason about best.
 5. Host, invite, start.
 

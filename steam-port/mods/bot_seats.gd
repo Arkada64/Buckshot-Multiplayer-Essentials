@@ -61,15 +61,21 @@ const GRAB_STEP_SECONDS := 0.85
 const GRAB_PLACE_SECONDS := 0.85
 const GRAB_PHASE_TIMEOUT := 20.0
 
-# The lobby button, bottom-left of the screen, out of the way of the table.
-const BUTTON_SIZE := Vector2(250.0, 64.0)
-const BUTTON_MARGIN := Vector2(40.0, 40.0)
+# The lobby button is a clone of the game's own "start game" row, so it lands in
+# the same column, in the same font and at the same size as the options around
+# it, instead of floating over them.
+const BUTTON_TEXT_ADD := "ADD BOTS"
+const BUTTON_TEXT_REMOVE := "REMOVE BOTS"
+const BUTTON_ROW_STEP := 26.0
 
 var mpe = null
 var cfg = null
 
 var enabled := true
-var auto_seat := true
+# Off by default, the way AutoFill is off on Xbox: get the player's friends in
+# first, then add bots from the lobby button. AutoSeat=true still works, but it
+# seats them once, when the lobby opens.
+var auto_seat := false
 var max_bots := 3
 var reserve_seats := 0
 var verbose := true
@@ -77,14 +83,16 @@ var verbose := true
 var _rng := RandomNumberGenerator.new()
 
 # --- the lobby button ------------------------------------------------------
-var _layer : CanvasLayer = null
-var _button : Button = null
-var _button_label := ""
+var _label : Label = null
 # "shown", or why it is not: logged once per state so "there is no button" is
 # always answerable from mpe.log.
 var _ui_state := ""
 
 # --- seat bookkeeping ------------------------------------------------------
+# _auto_seat_done: the one-shot AutoSeat has already run for this lobby. Without
+# it, emptying the seats re-armed AutoSeat and the bots rejoined on the next
+# frame, which made REMOVE BOTS impossible to use.
+var _auto_seat_done := false
 # _known_ids is every fake id this session has minted (so a leftover member row
 # is still recognised as a bot); _bot_ids is the ones it currently seats.
 var _known_ids : Array = []
@@ -106,7 +114,7 @@ func default_config() -> Dictionary:
 	return {
 		"Bots": {
 			"Enabled": true,
-			"AutoSeat": true,
+			"AutoSeat": false,
 			"MaxBots": 3,
 			"ReserveSeats": 0,
 			"ThinkDelay": 1.2,
@@ -119,7 +127,7 @@ func setup(manager, config) -> void:
 	mpe = manager
 	cfg = config
 	enabled = cfg.get_value("Bots", "Enabled", true)
-	auto_seat = cfg.get_value("Bots", "AutoSeat", true)
+	auto_seat = cfg.get_value("Bots", "AutoSeat", false)
 	max_bots = cfg.get_value("Bots", "MaxBots", 3)
 	reserve_seats = cfg.get_value("Bots", "ReserveSeats", 0)
 	verbose = cfg.get_value("Bots", "Verbose", true)
@@ -169,25 +177,25 @@ func _lobby_tick() -> void:
 		_hide_button("this player is not the host (%d, host %d)" % [mpe.get_steam_id(), mpe.get_host_id()])
 		return
 
-	if auto_seat and !_wanted and _bot_ids.is_empty():
+	if auto_seat and !_auto_seat_done:
+		_auto_seat_done = true
 		_wanted = true
 
-	_show_button()
+	_show_button(ui)
 	if _wanted:
 		_ensure_bots(ui)
 	else:
 		_clear_bots(ui)
 
-func _show_button() -> void:
-	if _layer == null:
-		_build_button()
-	if _layer == null:
+func _show_button(ui) -> void:
+	if !is_instance_valid(_label) or _label.get_parent() == null:
+		_build_button(ui)
+	if !is_instance_valid(_label):
 		return
-	_layer.visible = true
-	var label = "REMOVE BOTS" if !_bot_ids.is_empty() else "ADD BOTS"
-	if _button != null and _button_label != label:
-		_button.text = label
-		_button_label = label
+	_label.visible = true
+	var label = BUTTON_TEXT_REMOVE if !_bot_ids.is_empty() else BUTTON_TEXT_ADD
+	if _label.text != label:
+		_label.text = label
 	_set_ui_state("shown as %s" % label)
 
 # state is "shown …", or the reason it is hidden. Logged on change only, so the
@@ -199,60 +207,40 @@ func _set_ui_state(state : String) -> void:
 	mpe.flog("[lobby] bot button %s" % state)
 
 func _hide_button(reason : String = "") -> void:
-	if _layer != null:
-		_layer.visible = false
+	if is_instance_valid(_label):
+		_label.visible = false
 	if reason != "":
 		_set_ui_state("hidden - %s" % reason)
 
-func _build_button() -> void:
-	_layer = CanvasLayer.new()
-	_layer.name = "MPE_BotSeats"
-	_layer.layer = 100
-	add_child(_layer)
-
-	_button = Button.new()
-	_button.name = "AddBots"
-	_button.text = "ADD BOTS"
-	_button_label = "ADD BOTS"
-	_button.focus_mode = Control.FOCUS_NONE
-	_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	_button.size = BUTTON_SIZE
-	_button.custom_minimum_size = BUTTON_SIZE
-	_button.add_theme_font_size_override("font_size", 26)
-	_button.add_theme_color_override("font_color", Color(0.92, 0.90, 0.85))
-
-	var normal = StyleBoxFlat.new()
-	normal.bg_color = Color(0.09, 0.09, 0.09, 0.92)
-	normal.border_color = Color(0.38, 0.36, 0.32, 1.0)
-	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(4)
-	_button.add_theme_stylebox_override("normal", normal)
-
-	var hover = normal.duplicate()
-	hover.bg_color = Color(0.17, 0.17, 0.15, 0.96)
-	_button.add_theme_stylebox_override("hover", hover)
-
-	var pressed = normal.duplicate()
-	pressed.bg_color = Color(0.04, 0.04, 0.04, 0.98)
-	_button.add_theme_stylebox_override("pressed", pressed)
-
-	_button.pressed.connect(_on_button_pressed)
-	_layer.add_child(_button)
-	_place_button()
-	mpe.flog("[lobby] bot button created")
-
-# Bottom-left, anchored so it survives any window size.
-func _place_button() -> void:
-	if _button == null:
+# Clone the game's own "start game" row - a Label with a Button child - one row
+# down in the same column, so it has the lobby's font, outline, scale, left edge
+# and hover behaviour instead of being an overlay on top of them.
+func _build_button(ui) -> void:
+	_label = null
+	var start = ui.get("ui_button_start_game")
+	if start == null or !is_instance_valid(start) or start.get_parent() == null:
+		_set_ui_state("hidden - the lobby has no start game row to sit under")
 		return
-	_button.anchor_left = 0.0
-	_button.anchor_right = 0.0
-	_button.anchor_top = 1.0
-	_button.anchor_bottom = 1.0
-	_button.offset_left = BUTTON_MARGIN.x
-	_button.offset_right = BUTTON_MARGIN.x + BUTTON_SIZE.x
-	_button.offset_top = -(BUTTON_MARGIN.y + BUTTON_SIZE.y)
-	_button.offset_bottom = -BUTTON_MARGIN.y
+	var row := start.duplicate() as Label
+	# duplicate() brings the row's hover/press helper along, and that helper
+	# sends "start game" when the row is clicked. Drop it before the clone
+	# enters the tree, then wire our own handler to the row's button.
+	for child in row.get_children():
+		for helper in child.get_children():
+			helper.free()
+	row.name = "MPE_BotSeats"
+	row.text = BUTTON_TEXT_ADD
+	row.visible = false
+	row.offset_top += BUTTON_ROW_STEP
+	row.offset_bottom += BUTTON_ROW_STEP
+	start.get_parent().add_child(row)
+	for child in row.get_children():
+		var button := child as Button
+		if button != null:
+			button.focus_mode = Control.FOCUS_NONE
+			button.pressed.connect(_on_button_pressed)
+	_label = row
+	mpe.flog("[lobby] bot button added as a lobby row under start game")
 
 func _on_button_pressed() -> void:
 	var ui = mpe.lobby_ui()
@@ -347,6 +335,8 @@ func _forget_table() -> void:
 	if steam != null and int(steam.get("LOBBY_ID")) != 0:
 		return
 	_wanted = false
+	_auto_seat_done = false
+	_label = null
 	_bot_ids.clear()
 	_names.clear()
 	_known_ids.clear()
