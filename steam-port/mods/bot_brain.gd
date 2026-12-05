@@ -43,6 +43,10 @@ const MAX_BEERS_PER_TURN := 3
 # table should be touched until the camera has come back from that.
 const LOAD_SETTLE_SECONDS := 3.2
 
+# A seat that keeps being held back logs why once the wait gets this long, so a
+# turn that takes seconds can be read back from mpe.log instead of guessed at.
+const BLOCK_LOG_SECONDS := 2.5
+
 # Item ids, from MP_ItemManager's own table.
 const ITEM_HANDSAW := 1
 const ITEM_MAGNIFIER := 2
@@ -90,6 +94,11 @@ var _turn_started_at := 0.0
 var _turn_seen_at := 0.0
 var _last_target_socket := -1
 var _adrenaline_broken := false
+
+# Why each seat is waiting and since when: [reason, since], plus whether that
+# wait has already been written to the log.
+var _block := {}
+var _block_logged := {}
 
 func default_config() -> Dictionary:
 	return {}
@@ -209,15 +218,15 @@ func tick() -> void:
 			continue
 
 		# "Actionable" is the whole gate: the gun has turned to this bot, nothing
-		# is animating and no other request is in flight.
-		if table_busy \
-			or !bool(props.get("has_turn")) \
-			or _camera_moving(props) \
-			or since_turn < think_delay \
-			or now - _load_at < LOAD_SETTLE_SECONDS \
-			or (_busy_until.has(socket) and now < float(_busy_until[socket])):
+		# is animating and no other request is in flight. The camera is not part
+		# of it - a person clicks while it is still panning - and the gate names
+		# its reason so a seat that waits says why.
+		var waiting = _block_reason(socket, props, table_busy, since_turn, now)
+		if waiting != "":
+			_note_block(socket, waiting, now)
 			_actionable_since.erase(socket)
 			continue
+		_note_block(socket, "", now)
 
 		# Adrenaline and the jammer are two-step items: the use request only
 		# plays the gesture and the table waits on the follow-up. That follow-up
@@ -249,6 +258,8 @@ func tick() -> void:
 func _reset() -> void:
 	_minds.clear()
 	_busy_until.clear()
+	_block.clear()
+	_block_logged.clear()
 	_actionable_since.clear()
 	_turn_budget.clear()
 	_hits_on.clear()
@@ -542,7 +553,7 @@ func _try_use_item(props, socket : int, mind, now : float) -> bool:
 	if int(choice["id"]) == ITEM_BEER:
 		mind.beers_used_this_turn += 1
 
-	_busy_until[socket] = now + ITEM_SECONDS + think_delay
+	_busy_until[socket] = now + ITEM_SECONDS
 	_log("%s uses item %d from slot %d (%s)" % [
 		str(props.get("user_name")), int(choice["id"]), int(choice["grid"]), mind.summary()])
 
@@ -1031,7 +1042,7 @@ func _aim(props, socket : int, mind, now : float) -> void:
 
 	_note_shot_fired(socket, committed)
 	mpe.request("shoot user request", 12, {"sent_from_socket": socket, "socket_to_shoot": committed})
-	_busy_until[socket] = now + SHOT_SECONDS + think_delay
+	_busy_until[socket] = now + SHOT_SECONDS
 
 	# A blank at its own head hands the turn straight back, and the bot picks the
 	# gun up again for a fresh decision - the items it still has are not a
@@ -1113,7 +1124,7 @@ func _note_shot_fired(socket : int, target : int) -> void:
 
 func _pickup(socket : int, now : float) -> void:
 	mpe.request("pickup shotgun request", 10, {"sent_from_socket": socket})
-	_busy_until[socket] = now + PICKUP_SECONDS + think_delay
+	_busy_until[socket] = now + PICKUP_SECONDS
 
 # If a bot's turn never resolves - a refused request, an animation that never
 # ends - the table would sit there forever, because nobody can act for the bot.
@@ -1139,12 +1150,36 @@ func _gun(gs):
 		return null
 	return dict.get("sequence_in_shotgun")
 
-func _camera_moving(props) -> bool:
-	var cam = props.get("cam")
-	if cam == null:
-		return false
-	var moving = cam.get("moving")
-	return moving != null and bool(moving)
+# The gate, as a sentence: "" means the seat may act now.
+func _block_reason(socket : int, props, table_busy : bool, since_turn : float, now : float) -> String:
+	if table_busy:
+		return "the table is between loads"
+	if !bool(props.get("has_turn")):
+		return "the game has not handed the turn over"
+	if since_turn < think_delay:
+		return "thinking"
+	if now - _load_at < LOAD_SETTLE_SECONDS:
+		return "the new load is still going in"
+	if _busy_until.has(socket) and now < float(_busy_until[socket]):
+		return "its last action is still playing"
+	return ""
+
+# Logged once per continuous wait, and only once it is long enough to matter.
+func _note_block(socket : int, reason : String, now : float) -> void:
+	if reason == "":
+		_block.erase(socket)
+		_block_logged.erase(socket)
+		return
+	var entry = _block.get(socket)
+	if entry == null or str(entry[0]) != reason:
+		_block[socket] = [reason, now]
+		_block_logged[socket] = false
+		return
+	if bool(_block_logged.get(socket, false)) or now - float(entry[1]) < BLOCK_LOG_SECONDS:
+		return
+	_block_logged[socket] = true
+	if _log_enabled():
+		_log("seat %d waited %.1fs: %s" % [socket, now - float(entry[1]), reason])
 
 # A flat snapshot of the table: what a bot is allowed to know about everybody's
 # health, items and jammer state, with its own items as {grid: item_id}.
