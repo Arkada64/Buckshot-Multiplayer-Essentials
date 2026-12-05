@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Builds the Nexus Mods upload archives from the DLLs in plugins/.
+
+    ./pack.sh                 # or: python pack.py
+    GAME_DIR=... python pack.py
+
+One archive per plugin, so a player can take one, two or all three, plus one
+archive for the loader itself, because the Xbox / PC Game Pass install needs
+BepInEx placed inside Content. Every archive unpacks straight into Content:
+
+    dist/AdrenalineFix-0.1.1.zip            BepInEx/plugins/AdrenalineFix.dll + README.txt
+    dist/BotSeats-0.8.12.zip                BepInEx/plugins/BotSeats.dll + README.txt
+    dist/RoundRandomizer-0.2.1.zip          BepInEx/plugins/RoundRandomizer.dll + README.txt
+    dist/BepInEx-5.4.23.5-x64-GamePass.zip  the unmodified loader + licenses
+
+No plugin archive contains another plugin, a config file or the game's files.
+Archives are written with fixed timestamps, so the same DLLs always produce
+the same bytes.
+"""
+
+import hashlib
+import os
+import re
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+GAME_DIR = Path(os.environ.get("GAME_DIR") or ROOT.parent).resolve()
+CONTENT = GAME_DIR / "Content"
+DIST = ROOT / "dist"
+
+BEPINEX_VERSION = "5.4.23.5"
+STAMP = (2026, 1, 1, 0, 0, 0)
+
+PLUGIN_SOURCES = {
+    "AdrenalineFix": "AdrenalineFixPlugin.cs",
+    "BotSeats": "BotSeatsPlugin.cs",
+    "RoundRandomizer": "RoundRandomizerPlugin.cs",
+}
+
+PLUGIN_README = """{title}{label}
+{underline}
+
+  Version {version}
+  Buckshot Roulette - Microsoft Store / PC Game Pass build (Unity 6)
+
+This is for the PC Game Pass build only. The Steam release is a different
+(Godot) game and does not use this plugin or BepInEx at all.
+
+WHO INSTALLS IT
+{who}
+
+REQUIREMENTS
+  * Buckshot Roulette from the Xbox app / PC Game Pass. The game files live in
+    ...\\XboxGames\\Buckshot Roulette\\Content.
+  * BepInEx 5.4.23 x64 (Mono). If the game folder has no BepInEx folder yet,
+    download "BepInEx 5 (x64) for the PC Game Pass build" from the same page
+    first. BepInEx 6 is not supported.
+
+INSTALL
+  1. Close the game.
+  2. Copy  BepInEx\\plugins\\{dll}  into
+         ...\\XboxGames\\Buckshot Roulette\\Content\\BepInEx\\plugins\\
+  3. Start the game.
+
+CHECK IT LOADED
+  ...\\Content\\BepInEx\\LogOutput.log should contain:
+      Loading [{title} {version}]
+
+{body}
+
+UNINSTALL
+  Delete {dll} from Content\\BepInEx\\plugins\\. Nothing else is changed.
+
+Full documentation, source and the other plugins:
+  https://github.com/Arkada64/Buckshot-Multiplayer-Essentials
+"""
+
+WHO = {
+    "BotSeats": (
+        "  The host only. Joining players, modded or not, install nothing for this\n"
+        "  plugin - bots are ordinary network clients, so an unmodded lobby still\n"
+        "  plays correctly."
+    ),
+    "RoundRandomizer": (
+        "  The host only. Everyone else, modded or not, receives the rolled numbers\n"
+        "  from the host through the game's own match customization message."
+    ),
+    "AdrenalineFix": (
+        "  Every player who wants adrenaline to work. It is client-side and fixes\n"
+        "  your own steal only, so one player having it is enough for that player.\n"
+        "  Players without it keep the original bug."
+    ),
+}
+
+BODY = {
+    "BotSeats": (
+        "WHAT IT DOES\n"
+        "  Fills the empty seats of a multiplayer lobby with computer-controlled\n"
+        "  players, so a host can run a full table without waiting for friends.\n"
+        "  Bots act through the host - no second copy of the game, nothing extra\n"
+        "  for anyone else to download - and play with only what any player could\n"
+        "  know: no peeking at shells, items or other seats' hands.\n"
+        "\n"
+        "USING IT\n"
+        "  * In the lobby press ADD BOTS (or F8) to seat them; F9 disconnects them,\n"
+        "    F10 toggles their ready state.\n"
+        "  * Seats are filled up to MaxBots; ReserveSeats keeps chairs free for\n"
+        "    people.\n"
+        "  * Settings: BepInEx\\config\\buckshot.botseats.cfg, created on first run\n"
+        "      [Bots]         MaxBots = 3, BrainEnabled = true, ThinkDelay = 1.2,\n"
+        "                     TurnTimeout = 15\n"
+        "      [Seating]      AutoFill = false, AutoFillDelay = 3, ReserveSeats = 0,\n"
+        "                     MultiPeerSceneMode = true, SilentPuppets = true\n"
+        "      [Diagnostics]  VerboseTicks = false\n"
+        "\n"
+        "LIMITATIONS\n"
+        "  * Host only. Installed on a client it does nothing.\n"
+        "  * Bots use beer, cigarettes, magnifier, handsaw, inverter, burner phone,\n"
+        "    jammer, adrenaline and remote; they never use medicine or handcuffs.\n"
+        "  * MultiPeerSceneMode (required for bots) drops the gameplay scene's\n"
+        "    lightmap bake, so lightmapped surfaces - most visibly the building\n"
+        "    exterior - render unlit white. Rendering only; seats, turns and\n"
+        "    shooting are unaffected.\n"
+        "  * Bots are not smart players, they are fair ones: a bot can still make\n"
+        "    a losing choice, it just will not cheat."
+    ),
+    "RoundRandomizer": (
+        "WHAT IT DOES\n"
+        "  Rolls the round instead of using the game's fixed presets: how many\n"
+        "  shells are loaded and how many of them are live, and how many items each\n"
+        "  player starts with. The plan is sent through the game's own match\n"
+        "  customization message, so every peer reads the same numbers, with no\n"
+        "  client patches and no mod needed on anyone else's machine.\n"
+        "\n"
+        "SETTINGS\n"
+        "  BepInEx\\config\\buckshot.roundrandomizer.cfg, created on first run:\n"
+        "      [General]  Enabled = true, Verbose\n"
+        "      [Items]    ItemsMin = 1, ItemsMax = 5\n"
+        "      [Shells]   ShellsMin = 4, ShellsMax = 10, MinLivePercent = 35,\n"
+        "                 MaxLivePercent = 65, AvoidEvenSplitPercent = 65,\n"
+        "                 LopsidedPercent = 30\n"
+        "  Verbose = true writes every rolled plan to the log with an [rr] prefix.\n"
+        "\n"
+        "LIMITATIONS\n"
+        "  * Host only. Installed on a client it does nothing.\n"
+        "  * It changes what the round is dealt, not the rules of the round: the\n"
+        "    game's own turn order, items and damage are untouched."
+    ),
+    "AdrenalineFix": (
+        "WHAT IT FIXES\n"
+        "  The adrenaline (steal) grid goes live from the animation's camera event,\n"
+        "  while the action that played the adrenaline is still registered as\n"
+        "  pending. A click inside that window is refused by the game and thrown\n"
+        "  away: the grid stays open, the cursor is already hidden, and the steal\n"
+        "  lands on a different item or is lost.\n"
+        "\n"
+        "  This plugin holds a click on an item that really exists and replays the\n"
+        "  game's own steal call once the view is live and nothing is in flight. A\n"
+        "  click on a slot that no longer holds anything refreshes the grid instead\n"
+        "  of firing a request the host cannot resolve. There is no timer that\n"
+        "  drops the held click.\n"
+        "\n"
+        "USING IT\n"
+        "  Nothing to configure and no hotkey: install it and play.\n"
+        "\n"
+        "LIMITATIONS\n"
+        "  * Client-side only. It cannot fix a steal on someone else's screen.\n"
+        "  * It retries a legitimate click; it does not rework the server rule that\n"
+        "    refuses requests while another action is pending.\n"
+        "  * Multiplayer only; single-player adrenaline is a different code path."
+    ),
+}
+
+BEPINEX_README = """BepInEx {version} (x64, Mono) for the PC Game Pass build
+=======================================================
+
+  Version {version} - unmodified official BepInEx 5 release, packaged for
+  Buckshot Roulette from the Microsoft Store / Xbox app.
+
+This is the loader the plugins on this page need. You only need it once.
+
+WHO NEEDS IT
+  Anyone who wants to run a BepInEx plugin in this game. A player who runs no
+  plugins does not need it, and it is not shared with the other players in a
+  lobby - each person's copy only affects their own game.
+
+INSTALL
+  1. Close the game.
+  2. Open the game folder. In the Xbox app: the game's ... menu > Manage >
+     Files, or simply open  C:\\XboxGames\\Buckshot Roulette  and then Content.
+     (WindowsApps is locked down; XboxGames is ordinary storage, which is why
+     this works.)
+  3. Extract this archive into Content, so that you end up with:
+         Content\\winhttp.dll
+         Content\\doorstop_config.ini
+         Content\\.doorstop_version
+         Content\\BepInEx\\core\\...
+  4. Start the game once. BepInEx creates BepInEx\\config, BepInEx\\plugins and
+     BepInEx\\LogOutput.log, and writes its banner into the log.
+  5. Copy plugin DLLs into Content\\BepInEx\\plugins and start the game again.
+
+NOT THE STEAM BUILD
+  The Steam release of Buckshot Roulette is a different (Godot) game and does
+  not use BepInEx at all.
+
+LICENSING
+  BepInEx 5 is MIT licensed. LICENSE-BepInEx.txt is the project's licence text,
+  verbatim; THIRD-PARTY-NOTICES.txt covers the libraries inside core\\. Both
+  travel with this archive because the licence requires the notice to stay.
+  Source: https://github.com/BepInEx/BepInEx (branch v5-lts)
+
+UNINSTALL
+  Delete winhttp.dll, doorstop_config.ini, .doorstop_version and the BepInEx
+  folder from Content. Nothing else in the game was touched.
+"""
+
+NOTICES = """Third-party notices - BepInEx archive
+=====================================
+
+Everything in this archive is the official, unmodified BepInEx {version} x64
+release (https://github.com/BepInEx/BepInEx, branch v5-lts). No source changes
+were made and nothing was added to the loader.
+
+BepInEx 5
+  Copyright (c) 2018 Bepis and contributors
+  MIT License - full text in LICENSE-BepInEx.txt, which is the LICENSE file of
+  the 5.x branch this build comes from. (BepInEx 6, the IL2CPP-era line, is
+  LGPL-2.1; nothing from it is in this archive.)
+  The author asks for credit and a link back to the project - both travel with
+  this archive and belong in the upload description.
+
+Libraries bundled inside BepInEx\\core\\
+  0Harmony.dll, 0Harmony20.dll, HarmonyXInterop.dll, BepInEx.Harmony.dll
+      HarmonyX / Harmony - MIT License
+      https://github.com/BepInEx/HarmonyX
+      https://github.com/pardeike/Harmony
+  Mono.Cecil.dll, Mono.Cecil.Mdb.dll, Mono.Cecil.Pdb.dll, Mono.Cecil.Rocks.dll
+      Mono.Cecil - MIT License
+      https://github.com/jbevain/cecil
+  MonoMod.RuntimeDetour.dll, MonoMod.Utils.dll
+      MonoMod - MIT License
+      https://github.com/MonoMod/MonoMod
+  BepInEx.dll, BepInEx.Preloader.dll
+      Part of BepInEx - MIT License, as above.
+
+Each library is redistributed unmodified under those terms, with its copyright
+notice intact in the assembly metadata.
+"""
+
+
+def crlf(text):
+    """Windows line endings, without doubling any the source already has."""
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def version_of(mod):
+    source = (ROOT / mod / PLUGIN_SOURCES[mod]).read_text(encoding="utf-8")
+    match = re.search(r'PluginVersion\s*=\s*"([^"]+)"', source)
+    if not match:
+        raise SystemExit(f"could not read the version from {mod}/{PLUGIN_SOURCES[mod]}")
+    return match.group(1)
+
+
+def put_bytes(archive, name, data, mode=0o644):
+    info = zipfile.ZipInfo(name, date_time=STAMP)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = (0o100000 | mode) << 16
+    archive.writestr(info, data, compresslevel=9)
+
+
+def put_file(archive, path, name, mode=0o644):
+    put_bytes(archive, name, Path(path).read_bytes(), mode)
+
+
+def main():
+    if not (ROOT / "plugins").is_dir():
+        raise SystemExit("no plugins/ folder - run ./build.sh first")
+
+    for mod in PLUGIN_SOURCES:
+        if not (ROOT / "plugins" / f"{mod}.dll").is_file():
+            raise SystemExit(f"missing plugins/{mod}.dll - run ./build.sh first")
+
+    core = CONTENT / "BepInEx" / "core"
+    if not core.is_dir():
+        raise SystemExit(f"no loader at {core} - point GAME_DIR at the game folder")
+
+    for name in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
+        if not (CONTENT / name).is_file():
+            raise SystemExit(f"missing {CONTENT / name} - point GAME_DIR at the game folder")
+
+    DIST.mkdir(exist_ok=True)
+    written = []
+
+    for mod in ("AdrenalineFix", "BotSeats", "RoundRandomizer"):
+        version = version_of(mod)
+        dll = f"{mod}.dll"
+        label = " (Highly Recommend)" if mod == "AdrenalineFix" else ""
+        title = {
+            "AdrenalineFix": "Adrenaline Fix",
+            "BotSeats": "Bot Seats",
+            "RoundRandomizer": "Round Randomizer",
+        }[mod]
+        readme = PLUGIN_README.format(
+            title=title,
+            label=label,
+            underline="=" * (len(title) + len(label)),
+            version=version,
+            dll=dll,
+            who=WHO[mod],
+            body=BODY[mod],
+        )
+        target = DIST / f"{mod}-{version}.zip"
+        with zipfile.ZipFile(target, "w") as archive:
+            put_file(archive, ROOT / "plugins" / dll, f"BepInEx/plugins/{dll}")
+            put_bytes(archive, "README.txt", crlf(readme).encode("utf-8"))
+        written.append(target)
+
+    target = DIST / f"BepInEx-{BEPINEX_VERSION}-x64-GamePass.zip"
+    with zipfile.ZipFile(target, "w") as archive:
+        for name in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
+            put_file(archive, CONTENT / name, name)
+        for file in sorted(core.iterdir()):
+            if file.is_file():
+                put_file(archive, file, f"BepInEx/core/{file.name}")
+        put_bytes(
+            archive,
+            "README.txt",
+            crlf(BEPINEX_README.format(version=BEPINEX_VERSION)).encode("utf-8"),
+        )
+        put_bytes(
+            archive,
+            "THIRD-PARTY-NOTICES.txt",
+            crlf(NOTICES.format(version=BEPINEX_VERSION)).encode("utf-8"),
+        )
+        put_file(archive, ROOT / "third_party" / "BepInEx-LICENSE.txt", "LICENSE-BepInEx.txt")
+    written.append(target)
+
+    for path in written:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        with zipfile.ZipFile(path) as archive:
+            entries = len(archive.namelist())
+        print(f"{path.name:44} {path.stat().st_size / 1024:8.1f} kB  {entries:2} files  sha256 {digest}")
+
+    print(f"\n{len(written)} archives in {DIST}")
+
+
+if __name__ == "__main__":
+    main()

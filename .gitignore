@@ -18,6 +18,7 @@ tools/
 # their own copy through their own game install.
 src/
 *.py
+!pack.py
 *.pyc
 __pycache__/
 audio_all.txt
