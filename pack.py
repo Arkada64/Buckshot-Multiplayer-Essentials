@@ -215,6 +215,64 @@ UNINSTALL
   folder from Content. Nothing else in the game was touched.
 """
 
+ALLINONE_README = """Buckshot Multiplayer Essentials - all in one
+============================================
+
+  Buckshot Roulette - Microsoft Store / PC Game Pass build (Unity 6)
+  BepInEx {bepinex} x64, plus
+    Adrenaline Fix {AdrenalineFix}   (Highly Recommend)
+    Bot Seats {BotSeats}
+    Round Randomizer {RoundRandomizer}
+
+This is for the PC Game Pass build only. The Steam release is a different
+(Godot) game and does not use BepInEx at all.
+
+Everything is already in this folder: the loader and all three plugins.
+
+INSTALL - THREE STEPS
+  1. Close the game.
+  2. Copy EVERYTHING in this folder into
+         C:\\XboxGames\\Buckshot Roulette\\Content\\
+     so that you end up with  Content\\winhttp.dll, Content\\doorstop_config.ini,
+     Content\\.doorstop_version  and  Content\\BepInEx\\...
+     Dragging the files over the Content folder and letting Explorer merge them
+     is enough. (WindowsApps is locked down; XboxGames is ordinary storage,
+     which is why this works.)
+  3. Start the game.
+
+CHECK IT LOADED
+  Content\\BepInEx\\LogOutput.log should contain:
+      Loading [Adrenaline Fix {AdrenalineFix}]
+      Loading [Bot Seats {BotSeats}]
+      Loading [Round Randomizer {RoundRandomizer}]
+  each followed by a line like  [patch] 1 applied, 0 failed.
+
+WHAT IS IN HERE
+  Adrenaline Fix    Highly Recommend. Every player. Makes the adrenaline
+                    (steal) grid accept the click you actually made; a held
+                    click is retried, not dropped. No config, no hotkey.
+  Bot Seats         Host only. Bots in the empty seats: the ADD BOTS button in
+                    the lobby, or F8. Config: BepInEx\\config\\buckshot.botseats.cfg
+  Round Randomizer  Host only. Shells and items rolled per load instead of the
+                    fixed presets. Config:
+                    BepInEx\\config\\buckshot.roundrandomizer.cfg
+
+  Hosting? You want Bot Seats and Round Randomizer. Joining someone? You only
+  need Adrenaline Fix - or leave all three installed, the other two refuse to
+  run on a client. Nobody else has to install anything, and unmodded players
+  can join a modded host.
+
+  The other files: LICENSE-BepInEx.txt and THIRD-PARTY-NOTICES.txt. BepInEx 5
+  is MIT licensed, so its notice has to travel with it.
+
+UNINSTALL
+  Delete the BepInEx folder, winhttp.dll, doorstop_config.ini and
+  .doorstop_version from Content. Nothing else in the game was touched.
+
+One plugin at a time, more detail and source:
+  https://github.com/Arkada64/Buckshot-Multiplayer-Essentials
+"""
+
 NOTICES = """Third-party notices - BepInEx archive
 =====================================
 
@@ -315,6 +373,29 @@ def main():
             put_file(archive, ROOT / "plugins" / dll, f"BepInEx/plugins/{dll}")
             put_bytes(archive, "README.txt", crlf(readme).encode("utf-8"))
         written.append(target)
+
+    combined = DIST / "Buckshot-Multiplayer-Essentials-All-In-One.zip"
+    versions = {mod: version_of(mod) for mod in PLUGIN_SOURCES}
+    with zipfile.ZipFile(combined, "w") as archive:
+        put_bytes(
+            archive,
+            "README.txt",
+            crlf(ALLINONE_README.format(bepinex=BEPINEX_VERSION, **versions)).encode("utf-8"),
+        )
+        for name in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
+            put_file(archive, CONTENT / name, name)
+        for file in sorted(core.iterdir()):
+            if file.is_file():
+                put_file(archive, file, f"BepInEx/core/{file.name}")
+        for mod in ("AdrenalineFix", "BotSeats", "RoundRandomizer"):
+            put_file(archive, ROOT / "plugins" / f"{mod}.dll", f"BepInEx/plugins/{mod}.dll")
+        put_bytes(
+            archive,
+            "THIRD-PARTY-NOTICES.txt",
+            crlf(NOTICES.format(version=BEPINEX_VERSION)).encode("utf-8"),
+        )
+        put_file(archive, ROOT / "third_party" / "BepInEx-LICENSE.txt", "LICENSE-BepInEx.txt")
+    written.append(combined)
 
     target = DIST / f"BepInEx-{BEPINEX_VERSION}-x64-GamePass.zip"
     with zipfile.ZipFile(target, "w") as archive:

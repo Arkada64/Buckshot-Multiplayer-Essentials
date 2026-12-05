@@ -26,16 +26,17 @@ Ready-built DLLs are in [`plugins/`](plugins). Source for each is in its own fol
 
 ### Ready-to-upload packages
 
-`./pack.sh` (or `python pack.py`) turns the DLLs in `plugins/` into the archives in `dist/` — one per plugin, plus the loader as its own file, so a player downloads only what they need:
+`./pack.sh` (or `python pack.py`) turns the DLLs in `plugins/` into the archives in `dist/`. The all-in-one is the one to upload as the main file and the one to point people at: one download, drag the contents into `Content`, done. The per-plugin archives are there for someone who wants only adrenaline, or for separate Nexus pages.
 
 | Archive | Contains | Take it if |
 | --- | --- | --- |
+| `Buckshot-Multiplayer-Essentials-All-In-One.zip` | the loader **and** all three plugins: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core`, `BepInEx\plugins\*.dll` | **start here** — one download, one drag into `Content` |
 | `BepInEx-5.4.23.5-x64-GamePass.zip` | unmodified BepInEx 5.4.23.5 x64: `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx\core` | you have no BepInEx yet (once) |
 | `AdrenalineFix-0.1.1.zip` | `BepInEx\plugins\AdrenalineFix.dll` | **Highly Recommend** — every player |
 | `BotSeats-0.8.12.zip` | `BepInEx\plugins\BotSeats.dll` | you are the host |
 | `RoundRandomizer-0.2.1.zip` | `BepInEx\plugins\RoundRandomizer.dll` | you are the host |
 
-Each archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations. No archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
+Every archive unpacks straight into `Content` and carries its own `README.txt` with the install steps, the settings and the limitations — extract, drag, play, with no config editing and nothing to enable. Apart from the all-in-one, no archive contains another plugin, a config file or anything of the game's, so any one of them can be uploaded and installed on its own.
 
 The loader archive ships `LICENSE-BepInEx.txt` and `THIRD-PARTY-NOTICES.txt` because BepInEx 5 is MIT licensed: the copyright notice has to travel with the binaries, and the binaries here are the official release, unmodified. That is also why bundling it is allowed at all.
 
