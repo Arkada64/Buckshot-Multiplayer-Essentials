@@ -99,6 +99,7 @@ var _adrenaline_broken := false
 # wait has already been written to the log.
 var _block := {}
 var _block_logged := {}
+var _item_bail_reason := {}
 
 func default_config() -> Dictionary:
 	return {}
@@ -260,6 +261,7 @@ func _reset() -> void:
 	_busy_until.clear()
 	_block.clear()
 	_block_logged.clear()
+	_item_bail_reason.clear()
 	_actionable_since.clear()
 	_turn_budget.clear()
 	_hits_on.clear()
@@ -523,16 +525,19 @@ func magnifier_chance(mind) -> float:
 
 func _try_use_item(props, socket : int, mind, now : float) -> bool:
 	if mind.remaining() == 0:
+		_item_bail(socket, "it has no count for this load")
 		return false
 
 	var gs = mpe.game_state
 	var held = _held_items(gs, socket)
 	if held.is_empty():
+		_item_bail(socket, "its case is empty")
 		return false
 
 	var players = _players(gs)
 	var pick = choose_item(held, mind, gs, socket, players)
 	if pick < 0:
+		_item_bail(socket, "nothing in its case of %d is worth using" % held.size())
 		return false
 
 	var choice = held[pick]
@@ -547,7 +552,9 @@ func _try_use_item(props, socket : int, mind, now : float) -> bool:
 		and mind.blank_at_least() > mind.live_at_most()
 
 	if !budget_left and !beer_chain:
+		_item_bail(socket, "the turn's item budget is spent")
 		return false
+	_item_bail(socket, "")
 
 	mind.items_used_this_turn += 1
 	if int(choice["id"]) == ITEM_BEER:
@@ -585,6 +592,19 @@ func _try_use_item(props, socket : int, mind, now : float) -> bool:
 		"stealing_item": false,
 	})
 
+	if !sent:
+		# The game refused the request, so nothing happened on the table: give the
+		# budget and the animation wait back instead of spending 4.6s on an action
+		# that never took place (the refusal itself is logged by the request).
+		mind.items_used_this_turn -= 1
+		if item_id == ITEM_BEER:
+			mind.beers_used_this_turn -= 1
+		_busy_until.erase(socket)
+		_steals.erase(socket)
+		_jams.erase(socket)
+		_item_bail(socket, "the game refused item %d" % item_id)
+		return false
+
 	if sent:
 		# The magnifier shows the chambered round, and the phone's index is picked
 		# by the game itself, so both are read from the state the host just set.
@@ -599,7 +619,7 @@ func _try_use_item(props, socket : int, mind, now : float) -> bool:
 				mind.learn_position(int(index) - 1, str(shell))
 				_log("%s heard round %d is %s" % [str(props.get("user_name")), int(index), str(shell)])
 
-	return true
+	return sent
 
 # Runs the second half of a two-step item. Returns true when it handled this
 # tick, so the brain does not start another action on top of a pending one.
@@ -1149,6 +1169,15 @@ func _gun(gs):
 	if dict == null or !(dict is Dictionary):
 		return null
 	return dict.get("sequence_in_shotgun")
+
+# Why a seat is passing on its items, logged when the reason changes: an empty
+# case and a case it will not spend read very differently from the table.
+func _item_bail(socket : int, reason : String) -> void:
+	if str(_item_bail_reason.get(socket, "")) == reason:
+		return
+	_item_bail_reason[socket] = reason
+	if reason != "" and _log_enabled():
+		_log("seat %d uses no item: %s" % [socket, reason])
 
 # The gate, as a sentence: "" means the seat may act now.
 func _block_reason(socket : int, props, table_busy : bool, since_turn : float, now : float) -> String:
