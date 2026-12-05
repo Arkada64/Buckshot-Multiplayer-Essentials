@@ -44,16 +44,23 @@ func flog(text : String) -> void:
 func _ready() -> void:
 	process_priority = -100
 	load_config()
+	# Mods are optional: the installer lets a player take the bots, the
+	# randomizer or both, and only what is in the staging folder exists here.
+	var have_seats = ResourceLoader.exists(MOD_DIR + "bot_seats.gd")
 	for file_name in MOD_FILES:
-		mods.append(load_mod(file_name))
-	mods = mods.filter(func(m): return m != null)
+		if file_name == "bot_brain.gd" and !have_seats:
+			flog("[mpe] bot_brain.gd skipped: it needs bot_seats.gd")
+			continue
+		var mod = load_mod(file_name)
+		if mod != null:
+			mods.append(mod)
 	flog("[mpe] Buckshot Multiplayer Essentials (Steam) ready - %d mod(s) active" % mods.size())
 	save_config()
 
 func load_mod(file_name : String):
 	var path : String = MOD_DIR + file_name
 	if !ResourceLoader.exists(path):
-		flog("[mpe] mod not found: %s" % path)
+		flog("[mpe] %s not installed" % file_name)
 		return null
 	var script = load(path)
 	if script == null:

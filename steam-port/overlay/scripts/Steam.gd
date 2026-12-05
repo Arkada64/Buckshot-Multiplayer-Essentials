@@ -96,6 +96,21 @@ func BootMods():
 		return
 
 	DirAccess.make_dir_recursive_absolute("user://mpe_mods")
+	# Clear the staging folder first: a mod the player chose not to install must
+	# not survive from an earlier setup, or "bots only" would still load the
+	# randomizer.
+	var stale = []
+	var staged = DirAccess.open("user://mpe_mods")
+	if staged != null:
+		staged.list_dir_begin()
+		var old = staged.get_next()
+		while old != "":
+			if !staged.current_is_dir() && old.ends_with(".gd"):
+				stale.append(old)
+			old = staged.get_next()
+		staged.list_dir_end()
+	for old in stale:
+		DirAccess.remove_absolute("user://mpe_mods/" + old)
 	for source in sources:
 		var destination = "user://mpe_mods/" + source[1]
 		DirAccess.remove_absolute(destination)
