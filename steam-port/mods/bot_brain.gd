@@ -297,8 +297,8 @@ func _watch_load(gs, gun, now : float) -> void:
 	_load_shells = 0 if gun == null else gun.size()
 	_load_live = _count_visible_live(dict, _load_shells)
 	_load_at = now
-	_log("[load] %d shells (%d live / %d blank) - every seat restarts its count" % [
-		_load_shells, _load_live, _load_shells - _load_live])
+	var split = "split unknown" if _load_live < 0 else "%d live / %d blank" % [_load_live, _load_shells - _load_live]
+	_log("[load] %d shells (%s) - every seat restarts its count" % [_load_shells, split])
 
 func _count_visible_live(dict, expected : int) -> int:
 	var shown = dict.get("sequence_visible")
@@ -307,11 +307,9 @@ func _count_visible_live(dict, expected : int) -> int:
 	if shown == null:
 		return 0
 	if expected > 0 and shown.size() != expected:
-		# sequence_visible is only trustworthy when it describes this gun.
-		var gun = dict.get("sequence_in_shotgun")
-		if gun == null or gun.size() != expected:
-			return 0
-		shown = gun
+		# sequence_visible is only trustworthy when it describes this gun. The
+		# shuffled sequence is not a fallback: it is the cheating read.
+		return -1
 	var live := 0
 	for shell in shown:
 		if str(shell) == "live":
@@ -461,8 +459,9 @@ func choose_item(held : Array, mind, gs, socket : int, players : Array) -> int:
 		if saw >= 0 and (count >= 2 or target_health >= 3):
 			return saw
 
-	# The dealer also takes the gamble when the count leans live, and only from a
-	# case that can spare it.
+	# The dealer also cuts the barrel when the count leans live, and only from a
+	# case that can spare it. The shot goes at somebody else: choose_shot_target
+	# never tests a sawed barrel on the bot's own head.
 	if !top_known and !sawed and count >= 2 and mind.remaining() >= 2 \
 		and mind.live_chance() >= 0.5 and randf() < 0.3:
 		var gamble_saw = _find_item(held, ITEM_HANDSAW)
@@ -686,13 +685,8 @@ func _send_steal(props, socket : int, mind, steal : Dictionary, now : float) -> 
 		"stealing_item": true,
 	})
 
-	# A stolen inverter sits in the grid until it is used - taking it does not
-	# flip the chamber.
-	if sent and type == ITEM_MAGNIFIER:
-		var gun = _gun(gs)
-		if gun != null and gun.size() > 0:
-			mind.learn_top(str(gun[0]))
-
+	# A stolen item sits in the grid until it is used: taking a magnifier or an
+	# inverter does not reveal or flip the chamber. Only using it later does.
 	_busy_until[socket] = now + ITEM_SECONDS
 	return sent
 
@@ -856,6 +850,13 @@ func choose_shot_target(mind, gs, socket : int, players : Array) -> int:
 	# before the health rule.
 	if mind.remaining() > 0 and mind.live_at_most() == 0:
 		return socket
+
+	# A cut barrel doubles the damage, so it is never tested on the bot's own
+	# head while the round is still a guess: the saw gamble is for a shot at
+	# somebody else, the same way the dealer only cuts the barrel to shoot the
+	# player.
+	if gs.get("MAIN_barrel_sawed_off") == true:
+		return pick_opponent(players, socket)
 
 	# On one health the bot never gambles on itself: a wrong guess there is the
 	# end of its round, while a blank aimed at somebody else only costs the turn.

@@ -53,7 +53,7 @@ an export, `user://` always is.
 | BotSeats | extra Fusion clients in-process | lobby members + seats + client-shaped requests through the host verifier |
 | BotSeatManager | Fusion runners, ready RPCs | lobby membership, arrival reports, item-phase requests |
 | BotNames | `Random.Range` over a pool | same pool, `RandomNumberGenerator` |
-| LobbyBotButton | uGUI canvas overlay | clone of the lobby's own `start game` row, one row lower |
+| LobbyBotButton | uGUI canvas overlay | `CanvasLayer` + `Button`, bottom-left |
 | LobbyGate | Harmony patch on `MPLobbyUIController` | bot ids added to `steam_id_version_checked_array` |
 | BotBrain | Harmony hooks + action requests | requests only, plus polling of public game state |
 | BotMind | pure C# model | pure GDScript model |
@@ -93,11 +93,16 @@ whole patch, expressed as game data rather than a code edit.
 
 **The arrival.** `MemberChecker` refuses to start until
 `amountOfPlayers_here == LOBBY_MEMBERS.size()`, and every member reports itself
-with packet 4. A fake id sends nothing, so the mod calls
-`MemberChecker.MemberJoinedList(id)` on the host for each bot as soon as `mp_main`
-is up. The manager's `process_priority` is `-100`, so the report lands before the
-checker's own `_process` runs that frame. `SetupDictionary()` then shuffles the
-bots into sockets with everybody else.
+with packet 4. A fake id sends nothing, so the mod feeds the host's own checker
+for each bot as soon as `mp_main` is up: it appends the id to
+`membersHere_list`, adds one to `amountOfPlayers_here` and calls
+`UpdateMemberList()`. `MemberJoinedList(id)` is deliberately not used, because it
+also broadcasts "update member list" with the host's count (humans + bots) and a
+client compares that count with its own Steam member list, which holds real
+players only - that is what showed "4 / 2" on the client's waiting screen while
+the host read "4 / 4". The manager's `process_priority` is `-100`, so the report
+lands before the checker's own `_process` runs that frame. `SetupDictionary()`
+then shuffles the bots into sockets with everybody else.
 
 **The cleanup.** Once the bot seats exist, the bots are removed from
 `LOBBY_MEMBERS` again. Two reasons: `send_p2p_packet(0, …)` iterates that list on
@@ -115,6 +120,18 @@ per-seat, so the table itself is correct.
 `Steam.getFriendPersonaName(user_id)`, which cannot answer for a synthetic id, so
 `bot_seats` writes `properties.user_name` again once the seat exists and repeats
 it every tick (it is a plain assignment, and nothing else touches it).
+
+**A client with the mod.** A vanilla client paints the lobby and the player
+rows from its own `LOBBY_MEMBERS` and `Steam.getFriendPersonaName()`, so it
+cannot show bots at all. The host therefore also sends the bot roster on Steam
+P2P channel 1 (the game reads channel 0 only), unreliably, on change and every
+1.5 s, as a gzipped `var_to_bytes` dictionary. A client that has the mod reads
+it: it adds the bot rows to its lobby list under the host's names, clears them
+from the list again when the match starts (`CheckLobbyMemberArray` would read a
+bot row as a player who left and tear the seat down), names the bot seats and
+nametags in the match and prints the host's total on its waiting screen. A
+client without the mod never reads the channel and joins exactly as before; it
+just shows real players only.
 
 **Item phases.** A human's briefcase calls `GrabItemRequest` / `PlaceItemRequest`
 on its own peer; the host can send the same requests for a bot's socket, and the
@@ -223,7 +240,20 @@ magnifier's own reveal; `learn_position` is driven by the phone, reading the ind
 and shell the *game* picked (`MAIN_phone_verbal_index` /
 `MAIN_phone_verbal_shell`) rather than rolling its own, so a bot hears exactly
 what a human would have heard. `chamber_flipped()` is driven by watching the top
-of the gun change type, which catches a human's inverter as well as a bot's.
+of the gun change type, which catches a human's inverter as well as a bot's;
+it works on `top_known()`, so a chamber the count has already forced to blank
+flips to live in the model, not only one a magnifier saw.
+
+A sawed barrel is never tested on the bot's own head while the round is still a
+guess: the dealer's gamble-saw also goes at the player only, so
+`choose_shot_target()` sends a sawed unknown round to an opponent.
+
+The model only uses public information: the loader's visible split
+(`sequence_visible`), fired shells, the magnifier and phone results, and the
+chamber flip. The shuffled `sequence_in_shotgun` is never read, and a
+`sequence_visible` that does not describe the current gun leaves the count open
+(0..shells) instead of falling back on it. Taking a stolen item never teaches the
+chamber; only using it does.
 
 ### AdrenalineFix - not ported
 
@@ -242,11 +272,13 @@ What was checked:
     stricter than `--check-only`, which passes a script that fails to compile (a
     duplicate member name, for instance) and would only show up as a silent
     "mod missing" at run time.
-  - `mind_test`: 41 checks, 0 failures.
-  - `brain_test`: 78 checks, 0 failures — target choice, opponent scoring, the
+  - `mind_test`: 47 checks, 0 failures.
+  - `brain_test`: 92 checks, 0 failures — target choice, opponent scoring, the
     sweep of glances, steal/jam target selection, turn-order danger and item
     choice, including the two deliberately probabilistic habits (magnifier on a
     level count, phone on a long gun) measured as a rate.
+  - `lobby_test`: 40 checks, 0 failures — seating, the button, the arrival
+    bookkeeping without a broadcast, and the client-side roster mirror.
 - `tools/pck.py build` + `verify`: 3572 entries byte-for-byte identical, only
   `res://scripts/Steam.gd` replaced.
 - Boot test: the patched exe starts from the game folder with no

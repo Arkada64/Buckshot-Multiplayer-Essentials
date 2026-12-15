@@ -60,13 +60,32 @@ class FakeSteam extends Node:
 	var members : Array = []
 	var versions : Array = []
 
+class FakeChecker extends Node:
+	var membersHere_list : Array = []
+	var amountOfPlayers_here := 1
+	var fs := false
+	var ui := Label.new()
+	var updates := 0
+	var broadcast_joins := 0
+
+	func UpdateMemberList() -> void:
+		updates += 1
+		ui.text = "WAITING (%d/%d)" % [amountOfPlayers_here, amountOfPlayers_here]
+
+	func MemberJoinedList(_id : int) -> void:
+		broadcast_joins += 1
+
 class FakeManager extends Node:
 	var steam_ref : Node = null
 	var ui_ref : Node = null
+	var checker : Node = null
 	var self_id := 1
 	var host_id := 1
 	var intermediary = null
 	var log_lines : Array = []
+
+	func member_checker() -> Node:
+		return checker
 
 	func flog(message : String) -> void:
 		log_lines.append(message)
@@ -169,6 +188,43 @@ func test_remove_sticks() -> void:
 	lobby.mod._on_button_pressed()
 	check(lobby.mod._bot_ids.size() == 3, "ADD BOTS seats them again on demand")
 
+# Bot arrivals are fed into the host's own gate directly: the game's
+# MemberJoinedList would broadcast the host's count to clients, which is what
+# put "4 / 2" on a client's waiting screen.
+func test_arrivals_do_not_broadcast() -> void:
+	var lobby := Lobby.new()
+	lobby.manager.checker = FakeChecker.new()
+	lobby.mod._build_button(lobby.ui)
+	lobby.mod._on_button_pressed()
+	var checker = lobby.manager.checker
+	var before = checker.amountOfPlayers_here
+
+	lobby.mod._feed_arrivals()
+	check(checker.broadcast_joins == 0, "bot arrivals do not use the broadcast path")
+	check(checker.amountOfPlayers_here == before + 3, "all three bots counted as arrived")
+	check(checker.membersHere_list.size() == 3, "bot ids are in the arrived list")
+	check(checker.updates >= 1, "the host's waiting label is refreshed")
+	check(lobby.manager.log_lines.size() >= 3, "each bot arrival is logged")
+
+	var again = checker.amountOfPlayers_here
+	lobby.mod._feed_arrivals()
+	check(checker.amountOfPlayers_here == again, "a bot is only counted once")
+
+# A client with the mod mirrors the host's roster in its lobby list and clears
+# the rows again when the host removes the bots.
+func test_client_roster() -> void:
+	var lobby := Lobby.new()
+	var members = [{"steam_id": 76561198000000001, "steam_name": "Host"}]
+	lobby.mod._apply_roster([[76561190000100001, "Kolya Voronin"]], 4)
+	check(lobby.mod._apply_client_members(members), "the client list changes")
+	check(members.size() == 2, "the bot row is added")
+	check(members[1]["steam_name"] == "Kolya Voronin", "under the host's name")
+	check(!lobby.mod._apply_client_members(members), "a second pass changes nothing")
+
+	lobby.mod._apply_roster([], 1)
+	check(lobby.mod._apply_client_members(members), "the client list changes again")
+	check(members.size() == 1, "the bot row is removed when the host drops it")
+
 # Every lobby opens empty: there is no auto-seat to fill the seats first.
 func test_opens_empty() -> void:
 	var lobby := Lobby.new()
@@ -197,5 +253,7 @@ func _initialize() -> void:
 	test_remove_sticks()
 	test_opens_empty()
 	test_humans_first()
+	test_arrivals_do_not_broadcast()
+	test_client_roster()
 	print("%d checks, %d failure(s)" % [checks, failures])
 	quit(1 if failures > 0 else 0)

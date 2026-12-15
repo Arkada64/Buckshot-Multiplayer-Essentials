@@ -156,6 +156,11 @@ func _reset(shells : int, live : int) -> void:
 	_slots.clear()
 	for i in shells:
 		_slots.append(null)
+	if live < 0:
+		# No public split for this gun: nothing about the count is certain.
+		_live_min = 0
+		_live_max = shells
+		return
 	live = maxi(0, mini(live, shells))
 	_live_min = live
 	_live_max = live
@@ -171,7 +176,9 @@ func _fill(game_state) -> void:
 		_slots.append(null)
 
 	# The loader shows the rounds that are going in, so the split is public. The
-	# shuffled order is not, and is never read here.
+	# shuffled order is not, and is never read here. If the public list does not
+	# describe this gun, nothing is known: the count stays wide open instead of
+	# falling back on the shuffled sequence.
 	var shown = null
 	if sequence_dict != null and sequence_dict is Dictionary:
 		shown = sequence_dict.get("sequence_visible")
@@ -182,12 +189,11 @@ func _fill(game_state) -> void:
 		for shell in shown:
 			if shell == LIVE:
 				live += 1
-	elif gun != null:
-		for shell in gun:
-			if shell == LIVE:
-				live += 1
-	_live_min = live
-	_live_max = live
+		_live_min = live
+		_live_max = live
+	else:
+		_live_min = 0
+		_live_max = count
 
 func _pop(observed) -> void:
 	if _slots.is_empty():
@@ -224,14 +230,18 @@ func learn_position(index : int, type : String) -> void:
 func chamber_flipped() -> void:
 	if _slots.is_empty():
 		return
-	var known = _slots[0]
-	if known == BLANK:
-		_slots[0] = LIVE
-		_live_min += 1
-		_live_max += 1
-	elif known == LIVE:
-		_slots[0] = BLANK
-		_lower_live()
+	# What the bot knows is the chambered round, whether it looked at it or the
+	# count forced it: a deduced blank is still a blank, and the flip turns it
+	# into a live round. Only a chamber it cannot name widens the count by one.
+	var top = top_known()
+	if bool(top["known"]):
+		if str(top["type"]) == BLANK:
+			_slots[0] = LIVE
+			_live_min += 1
+			_live_max += 1
+		else:
+			_slots[0] = BLANK
+			_lower_live()
 	else:
 		# It flipped something nobody could name: it may have turned a blank live
 		# or a live round blank, so both ends of the count move out by one.

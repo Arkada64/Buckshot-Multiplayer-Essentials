@@ -29,6 +29,8 @@ func _init() -> void:
 	test_learn_top_and_bottom()
 	test_learn_position_and_phone()
 	test_chamber_flipped()
+	test_chamber_flip_follows_deduction()
+	test_missing_visible_split_is_not_read_from_gun()
 	test_reload_forgets_position()
 	test_empty_mind()
 
@@ -146,6 +148,37 @@ func test_chamber_flipped() -> void:
 	check("inverter on an unknown widens the count down", unknown.live_at_least() == 1, unknown.summary())
 	check("inverter on an unknown widens the count up", unknown.live_at_most() == 3, unknown.summary())
 	check("inverter: still uncertain", unknown.uncertain(), unknown.summary())
+
+func test_chamber_flip_follows_deduction() -> void:
+	var m = fresh()
+	# No live rounds left in the count: the chamber is known blank without a look.
+	m.sync(state(0, ["blank", "blank"]), null, 1, 2, 0)
+	check("deduced blank before flip", bool(m.top_known()["known"]) and m.top_known()["type"] == "blank", m.summary())
+	m.chamber_flipped()
+	check("inverter on a deduced blank makes it live", bool(m.top_known()["known"]) and m.top_known()["type"] == "live", m.summary())
+	check("count follows the deduced flip", m.live_at_most() == 1 and m.live_at_least() == 1, m.summary())
+
+func test_missing_visible_split_is_not_read_from_gun() -> void:
+	var m = fresh()
+	# The public list does not describe this gun: nothing may be counted, and in
+	# particular the shuffled sequence must not be used as a fallback.
+	var bad = {
+		"MAIN_active_round_index": 0,
+		"MAIN_active_sequence_dict": {
+			"sequence_in_shotgun": ["live", "live", "live"],
+			"sequence_visible": ["live"],
+		},
+	}
+	m.sync(bad, null, 1, 3, -1)
+	check("bad visible split: count stays open", m.live_at_least() == 0 and m.live_at_most() == 3, m.summary())
+	check("bad visible split: chamber unknown", !bool(m.top_known()["known"]), m.summary())
+
+	var m2 = fresh()
+	m2.sync(state(0, ["live", "blank"]), null, 1, 2, 1)
+	var bad_next = bad.duplicate(true)
+	bad_next["MAIN_active_round_index"] = 1
+	m2.sync(bad_next, null, 1, 2, 1)
+	check("refill with bad visible split: count stays open", m2.live_at_least() == 0 and m2.live_at_most() == 3, m2.summary())
 
 func test_reload_forgets_position() -> void:
 	var m = fresh()

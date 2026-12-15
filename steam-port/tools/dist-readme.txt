@@ -1,103 +1,71 @@
-Buckshot Multiplayer Essentials - Steam edition        0.1.0 (experimental)
-==========================================================================
+Buckshot Multiplayer Essentials - Steam edition 0.1.0
+=====================================================
 
-Bots for the empty chairs and per-round shell/item randomization, for the
-Steam build of Buckshot Roulette. Host side only: players who join need
-nothing installed, modded or not.
+Bots for empty chairs and a per-round shell/item randomizer for the Steam
+version of Buckshot Roulette. Everything is plain text: scripts only, no
+executables, nothing downloaded.
 
-You pick what you want when you run the installer - bots, the randomizer, or
-both. Nothing here requires the other to work.
-
-
-WHAT IS IN THIS DOWNLOAD
-------------------------
-Install.bat                     what you run
-Uninstall.bat                   what undoes it
-README.txt                      this file
-mods\*.gd                       the mods (plain GDScript source)
-overlay\scripts\Steam.gd        the loader that goes into the game
-tools\install.ps1               the installer (plain PowerShell)
-
-There is no executable in this download, nothing is packed or obfuscated,
-nothing is downloaded at install time, and no file leaves your PC. The
-installer reads your own copy of the game, rebuilds its data pack with one
-script replaced, checks every one of the 3572 entries against your original,
-and puts the result back. If that check fails it stops and changes nothing.
-
-
-REQUIREMENTS
-------------
-* Buckshot Roulette on Steam (the Godot 4.1 build, appid 2835570).
-* Windows 10 or 11. Nothing else - no Python, no .NET SDK, no BepInEx.
-* The Xbox / PC Game Pass build is a different game engine and is not
-  supported by this download (it has its own BepInEx releases).
+You pick what to install: bots, the randomizer, or both.
 
 
 INSTALL
 -------
 1. Close the game.
-2. Extract this folder anywhere (Desktop is fine; it does not have to be in
-   the game folder).
+2. Extract this folder anywhere.
 3. Run Install.bat.
-4. Choose your mods:
+4. Pick a mod:
      1  Bots only
-     2  Round Randomizer only
+     2  Randomizer only
      3  Both
 5. Press Play in Steam.
 
-The installer finds the game through your Steam library folders. If it cannot,
-it asks you to paste the folder that contains "Buckshot Roulette.exe"
-(normally ...\steamapps\common\Buckshot Roulette\Buckshot Roulette_windows).
+Install.bat finds the game through your Steam library. If it cannot, it asks
+for the folder that holds the game exe (normally
+...\steamapps\common\Buckshot Roulette\Buckshot Roulette_windows).
 
-Running Install.bat again is how you change your selection: it adds what you
-pick and removes what you did not. It is safe to run as often as you like.
+Run Install.bat again to change your choice. It is safe to run as often as
+you like.
 
-
-WHAT IT CHANGES
----------------
-* <game>\Buckshot Roulette.exe is replaced by a patched copy of itself, so
-  Steam's Play button loads the mods. The untouched original is kept beside
-  it as "Buckshot Roulette (vanilla).exe".
-* <game>\mods\ gets the mod files you chose. The game reads them at launch;
-  editing one only needs a restart, never a reinstall.
-* Nothing else. No registry keys, no services, no scheduled tasks, no files
-  outside the game folder and your temp folder.
-
-A Steam "verify integrity of game files", or a game update, puts the original
-executable back. That is expected: the mods stop loading until you run
-Install.bat again.
+Uninstall.bat puts the original game back and removes the mod files.
 
 
-REMOVE IT
----------
-Run Uninstall.bat. It copies the original executable back, deletes the mod
-files it added, and leaves everything else alone. You can delete this folder
-afterwards; there is no registry entry to clean up.
+WHAT THE INSTALLER DOES
+-----------------------
+- Backs up your game exe as "Buckshot Roulette (vanilla).exe" and replaces
+  the game exe with a patched copy, so Steam's Play button loads the mods.
+- Copies the mods you picked into <game>\mods\.
+- Checks the rebuilt game data against your original before writing it. If
+  the check fails, it stops and changes nothing.
+- Touches nothing outside the game folder and your temp folder.
+
+
+LIMITS
+------
+- Steam version only. The Xbox / PC Game Pass version does not work with
+  this download.
+- Host only. The host installs the mod. Joiners need nothing and can play
+  with any version.
+- Joiners without the mod play normally but see only real players. They do
+  not see bot rows in the lobby, bot names in the match, or the right player
+  count on the waiting screen (for example 4/2 instead of 4/4).
+- Joiners with the mod see bot rows in the lobby, bot names in the match and
+  the right player count. They still cannot change the match.
+- Nobody sees bots in the in-game Tab player list. The table, health bars,
+  name tags and turns show them correctly.
+- Bots fill empty chairs only, up to 4 players at the table. The bot button
+  is in the lobby (bottom-left) and host only.
+- Bots use only public information: they never look at the shuffled shell
+  order.
+- Single-player is not changed.
+- A game update or Steam "Verify integrity of game files" removes the patch.
+  Run Install.bat again to restore the mods.
+- Early test build. Expect rough edges and report them.
 
 
 IF SOMETHING IS WRONG
 ---------------------
-The mods log everything they do to:
-
+The mod log is at:
   %APPDATA%\Godot\app_userdata\Buckshot Roulette\mpe.log
 
-It records the boot, which mods loaded, the lobby button, every bot action and
-why the brain made it. If the game starts with no mods, that file will not
-exist at all - which means Steam launched the original exe, not this one.
-
-Common ones:
-* "no mods folder next to the game" - the exe was patched but mods\ is empty.
-  Run Install.bat again.
-* "bot button hidden - ..." - the lobby button is host-only, appears only in
-  the multiplayer lobby, and needs a Steam lobby to exist.
-* Nothing at all in mpe.log - you are running the unpatched exe.
-
-
-WHAT IS EXPERIMENTAL
---------------------
-Everything here is host side and single-player is untouched, but the Steam
-edition is new: the bot seats, the lobby button and the randomizer have not
-been played through real lobbies yet. Back up nothing - the installer already
-keeps your original - but expect rough edges and report them.
-
-The Xbox / PC Game Pass edition on the same repository is the stable one.
+No log file at all means Steam started the original exe, not the patched one.
+Run Install.bat again.

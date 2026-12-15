@@ -122,6 +122,7 @@ func _init() -> void:
 	test_next_player_dangerous()
 	test_choose_item()
 	test_glance_seconds()
+	test_visible_split()
 	test_request_shape()
 
 	print("")
@@ -369,6 +370,16 @@ func test_choose_item() -> void:
 	check(pick_item([INVERTER], blank_top, gs, [seat(0, 2), seat(1, 2)], 0) == INVERTER,
 		"a known blank is turned live")
 
+	# Even money, unseen chamber, cut barrel: the gamble shot goes at somebody
+	# else, never at the bot's own head.
+	var even = mind(1, 1)
+	var sawed_even = game_state(["live", "blank"], true)
+	var table2 = [seat(0, 2), seat(1, 2)]
+	check(brain.choose_shot_target(even, sawed_even, 0, table2) == 1,
+		"a sawed barrel on an unknown round is never fired at itself")
+	check(brain.choose_shot_target(mind(0, 1, true, "blank"), sawed_even, 0, table2) == 0,
+		"a known blank with a sawed barrel still goes at itself")
+
 	var blind = mind(2, 2, false, "blank", true)
 
 	# Both of these are deliberate habits, not rules, so they are checked as a rate.
@@ -411,6 +422,12 @@ func test_choose_item() -> void:
 # VerifyPacket looks a request's seat up by sent_from_socket and returns {} when
 # it is missing, so a request without one is dropped before the game sees it and
 # the action never happens. That is how bots came to never spend an item.
+func test_visible_split() -> void:
+	var good = {"sequence_visible": ["live", "blank", "live"], "sequence_in_shotgun": ["live", "live", "blank"]}
+	check(brain._count_visible_live(good, 3) == 2, "count reads the public loader list")
+	var bad = {"sequence_visible": ["live"], "sequence_in_shotgun": ["live", "live", "live"]}
+	check(brain._count_visible_live(bad, 3) == -1, "a mismatched visible list is unknown, not read from the gun")
+
 func test_request_shape() -> void:
 	var manager = StubManager.new()
 	var gs = StubGameState.new()

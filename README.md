@@ -90,14 +90,23 @@ cd steam-port
 Install.bat
 ```
 
-Or build and inspect the patched executable first:
+## Build from source
+
+Needs Windows with Git Bash, Python 3 (`python` on PATH) and your own Steam copy of the game. The tests also need Godot 4.1.1; building the exe and the zip does not.
 
 ```bash
 cd steam-port
-./build.sh
+./build.sh                          # builds build/BuckshotRoulette-modded.exe from your game
+GAME="/c/path/to/Buckshot Roulette_windows" ./build.sh   # if the game is not one level up
+./tools/make-dist.sh                # builds the download zip in dist/
+GODOT=/path/to/Godot_v4.1.1-stable_win64_console.exe ./tools/run-tests.sh
 ```
 
 `./build.sh` reads the untouched original (`Buckshot Roulette (vanilla).exe` once the installer has kept one, otherwise the game's own exe), rebuilds its data pack with the loader spliced in at the same offset, and prints `verified 3572 entries byte for byte`: every packed file except the loader is identical to the one you started with. It looks for the game one level up; point it elsewhere with `GAME=".../Buckshot Roulette_windows" ./build.sh`.
+
+`./tools/make-dist.sh` packs `Install.bat`, `Uninstall.bat`, `README.txt` (from `tools/dist-readme.txt`), the mods, the loader and `tools/install.ps1` into `dist/Buckshot-Multiplayer-Essentials-Steam-<VERSION>.zip`. It uses Windows PowerShell's `Compress-Archive`, so it needs no extra tools. The zip holds plain text only and no executable.
+
+`./tools/run-tests.sh` loads every mod the way the game does and runs the unit suites. `./tools/boot-test.sh` starts the patched exe for 30 seconds and prints what it logged (run `./build.sh` first).
 
 **What it touches.** Steam launches the game's own executable, so the patched build is installed under that name and the original is kept beside it as `Buckshot Roulette (vanilla).exe`. Nothing is deleted, nothing is registered anywhere, and a Steam *verify integrity of game files* — or a game update — puts the original back, so the mods stop loading until `Install.bat` is run again. The installer hashes every entry of the result against your original before it replaces anything, and refuses to continue if one differs.
 
@@ -201,7 +210,7 @@ There is no executable in it, nothing packed or obfuscated, nothing downloaded a
 GODOT=/path/to/Godot_v4.1.1-stable_win64_console.exe ./steam-port/tools/run-tests.sh
 ```
 
-Loads every mod the way the game does (a script that fails to compile silently disappears at runtime) and runs the bot unit suites: 41 checks on the mind, 78 on the brain — target choice, opponent scoring, glances, steals, jams, item choice. `./steam-port/tools/boot-test.sh` starts the patched exe for 30 seconds and prints what it logged.
+Loads every mod the way the game does (a script that fails to compile silently disappears at runtime) and runs the unit suites: 47 checks on the mind, 92 on the brain — target choice, opponent scoring, glances, steals, jams, item choice — and 40 on the lobby and client roster. `./steam-port/tools/boot-test.sh` starts the patched exe for 30 seconds and prints what it logged.
 
 `mpe.log` records the boot, the lobby button, seat assignment, every request a bot sends and the reason for it, which is the first place to look if a bot does something you did not expect.
 

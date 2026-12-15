@@ -29,7 +29,11 @@ extends Node
 # Nothing is faked in the game state: if a request would be illegal the verifier
 # drops it, the same as it would for a person.
 #
-# Host only. Joining players need nothing installed.
+# Host only for the game state. A client that has the mod installed gets the
+# bot roster from the host on a side channel, so it can show the bot rows in
+# the lobby and the bot names in the match; a client without the mod still
+# joins and plays normally, it just cannot draw rows for players Steam has never
+# heard of. Nothing the client sends can change the match.
 # ============================================================================
 
 # BotNames.Pool, unchanged.
@@ -68,6 +72,12 @@ const BUTTON_TEXT_ADD := "ADD BOTS"
 const BUTTON_TEXT_REMOVE := "REMOVE BOTS"
 const BUTTON_ROW_STEP := 26.0
 
+# Side channel for the bot roster. The game reads P2P channel 0 only, so a
+# packet on channel 1 is invisible to a client without the mod and can be read
+# by a client that has it without touching the game's own packet stream.
+const MOD_CHANNEL := 1
+const ROSTER_HEARTBEAT := 1.5
+
 var mpe = null
 var cfg = null
 
@@ -102,6 +112,13 @@ var _arrived_fed := {}
 var _named_ids := {}
 var _grab := {}
 
+# --- roster sync (host sends, a modded client reads) ------------------------
+var _roster_sent_at := -100.0
+var _roster_signature := ""
+var _client_bots := {}      # bot id -> name, as told by the host
+var _client_seen_ids := {}  # every id the host has ever called a bot
+var _client_total := 0      # host's player count including the bots
+
 func default_config() -> Dictionary:
 	return {
 		"Bots": {
@@ -133,15 +150,21 @@ func tick() -> void:
 		return
 	if mpe.intermediary == null:
 		_reset_match()
-		_lobby_tick()
+		if mpe.is_host():
+			_lobby_tick()
+		else:
+			_hide_button("this player is not the host")
+			_client_lobby_tick()
 		return
 	_hide_button()
 	if !mpe.is_host():
+		_client_match_tick()
 		return
 	_feed_arrivals()
 	_sync_seats()
 	_cleanup_members()
 	_drive_items()
+	_send_roster()
 
 # --- the lobby button ------------------------------------------------------
 
@@ -172,6 +195,7 @@ func _lobby_tick() -> void:
 	else:
 		_clear_bots(ui)
 	_show_button(ui)
+	_send_roster()
 
 func _show_button(ui) -> void:
 	if !is_instance_valid(_label) or _label.get_parent() == null:
@@ -327,6 +351,8 @@ func _forget_table() -> void:
 	_names.clear()
 	_known_ids.clear()
 	_named_ids.clear()
+	_roster_signature = ""
+	_roster_sent_at = -100.0
 	_away_since = -1.0
 
 func _next_free_id(members) -> int:
@@ -394,7 +420,17 @@ func _feed_arrivals() -> void:
 			continue
 		if _member_index(members, id) < 0:
 			continue
-		checker.MemberJoinedList(id)
+		# The same bookkeeping MemberJoinedList does, without its broadcast. That
+		# broadcast carries the host's arrived count (humans + bots), and a client
+		# compares it with its own Steam member list, which holds real players
+		# only: that mismatch is what showed "4 / 2" on the client's waiting
+		# screen while the host read "4 / 4". Feeding the count here leaves the
+		# host's own screen correct and lets the host's gate open on its own.
+		var here = checker.get("membersHere_list")
+		if here != null and !(id in here):
+			here.append(id)
+		checker.set("amountOfPlayers_here", int(checker.get("amountOfPlayers_here")) + 1)
+		checker.UpdateMemberList()
 		_arrived_fed[id] = true
 		mpe.flog("[lobby] %s reached the table" % str(_names.get(id, "bot")))
 
@@ -461,6 +497,190 @@ func _reset_match() -> void:
 		_arrived_fed.clear()
 		_named_ids.clear()
 		_grab.clear()
+
+# --- roster sync ------------------------------------------------------------
+
+# The real Steam peers at this table: lobby members that are not this machine
+# and not one of the bot ids.
+func _human_member_ids() -> Array:
+	var out := []
+	var members = mpe.lobby_members()
+	if members == null:
+		return out
+	var self_id = mpe.get_steam_id()
+	for member in members:
+		var id = int(member.get("steam_id"))
+		if id == self_id or id in _known_ids or id in out:
+			continue
+		out.append(id)
+	return out
+
+func _roster_signature_now() -> String:
+	var parts := []
+	for id in _bot_ids:
+		parts.append("%d:%s" % [int(id), str(_names.get(id, "Bot"))])
+	return "|".join(parts)
+
+func _send_roster() -> void:
+	var api = _steam_api()
+	if api == null:
+		return
+	var now = _now()
+	var signature = _roster_signature_now()
+	if signature == _roster_signature and now - _roster_sent_at < ROSTER_HEARTBEAT:
+		return
+	var targets = _human_member_ids()
+	if targets.is_empty():
+		return
+	_roster_signature = signature
+	_roster_sent_at = now
+	var bots := []
+	for id in _bot_ids:
+		bots.append([int(id), str(_names.get(id, "Bot"))])
+	var humans := 0
+	var members = mpe.lobby_members()
+	if members != null:
+		for member in members:
+			if !(int(member.get("steam_id")) in _known_ids):
+				humans += 1
+	var payload = {
+		"mpe": "roster",
+		"bots": bots,
+		"total": humans + _bot_ids.size(),
+	}
+	var data : PackedByteArray = var_to_bytes(payload).compress(FileAccess.COMPRESSION_GZIP)
+	# Unreliable: the roster is idempotent and repeated on a heartbeat, so a lost
+	# packet costs a frame of staleness and nothing else. A vanilla client never
+	# reads the channel, so it must not queue reliable data it will never drain.
+	var send_type = 0
+	for target in targets:
+		api.call("sendP2PPacket", int(target), data, send_type, MOD_CHANNEL)
+
+# --- client side (only on a machine that has the mod installed) -------------
+
+func _steam_api():
+	if Engine.has_singleton("Steam"):
+		return Engine.get_singleton("Steam")
+	return null
+
+func _poll_mod_packets() -> void:
+	var api = _steam_api()
+	if api == null:
+		return
+	var guard := 0
+	while guard < 8:
+		guard += 1
+		var size = int(api.call("getAvailableP2PPacketSize", MOD_CHANNEL))
+		if size <= 0:
+			break
+		var packet = api.call("readP2PPacket", size, MOD_CHANNEL)
+		if !(packet is Dictionary) or !packet.has("data"):
+			continue
+		var bytes = packet["data"]
+		if !(bytes is PackedByteArray) or bytes.is_empty():
+			continue
+		var raw = bytes.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+		if raw == null or raw.is_empty():
+			continue
+		var data = bytes_to_var(raw)
+		if !(data is Dictionary) or str(data.get("mpe", "")) != "roster":
+			continue
+		_apply_roster(data.get("bots", []), int(data.get("total", 0)))
+
+func _apply_roster(bots, total : int) -> void:
+	var fresh := {}
+	if bots is Array:
+		for entry in bots:
+			if entry is Array and entry.size() >= 2:
+				fresh[int(entry[0])] = str(entry[1])
+	_client_total = total
+	if fresh == _client_bots:
+		return
+	for id in fresh:
+		_client_seen_ids[int(id)] = true
+	_client_bots = fresh
+	mpe.flog("[lobby] host roster: %d bot(s)" % _client_bots.size())
+
+func _clear_client_roster() -> void:
+	_client_bots.clear()
+	_client_seen_ids.clear()
+	_client_total = 0
+
+# Makes the client's lobby list hold the host's bot rows under the names the
+# host gave them, so both screens show the same table.
+func _apply_client_members(members) -> bool:
+	var changed := false
+	for member in members.duplicate():
+		var id = int(member.get("steam_id"))
+		if (id in _client_seen_ids) and !_client_bots.has(id):
+			members.erase(member)
+			changed = true
+	for id in _client_bots:
+		var idx = _member_index(members, int(id))
+		var wanted_name = str(_client_bots[id])
+		if idx < 0:
+			members.append({"steam_id": int(id), "steam_name": wanted_name})
+			changed = true
+		elif str(members[idx].get("steam_name")) != wanted_name:
+			members[idx]["steam_name"] = wanted_name
+			changed = true
+	return changed
+
+func _client_lobby_tick() -> void:
+	_poll_mod_packets()
+	var steam = mpe.steam_node()
+	if steam == null or int(steam.get("LOBBY_ID")) == 0:
+		_clear_client_roster()
+		return
+	var members = mpe.lobby_members()
+	var ui = mpe.lobby_ui()
+	if members == null or ui == null:
+		return
+	if _apply_client_members(members):
+		ui.UpdatePlayerList()
+
+func _client_match_tick() -> void:
+	_poll_mod_packets()
+	# CheckLobbyMemberArray compares the lobby list with the seats; a bot row
+	# left in the client's list here would look like a player who left and tear
+	# the bot's seat down, so the in-match list holds real players only.
+	var members = mpe.lobby_members()
+	if members != null:
+		for member in members.duplicate():
+			if int(member.get("steam_id")) in _client_seen_ids:
+				members.erase(member)
+	_sync_client_seats()
+	_client_waiting_label()
+
+func _sync_client_seats() -> void:
+	if _client_bots.is_empty():
+		return
+	for props in mpe.seats():
+		if props == null or !is_instance_valid(props):
+			continue
+		var id = int(props.get("user_id"))
+		if !_client_bots.has(id):
+			continue
+		var wanted_name = str(_client_bots[id])
+		if str(props.get("user_name")) != wanted_name:
+			props.set("user_name", wanted_name)
+		_nametag(props, wanted_name)
+
+# The waiting screen counts arrivals against the client's own Steam member list.
+# The host's roster knows the real table size, so the client prints that instead
+# of the "4 / 2" the bot arrivals used to produce.
+func _client_waiting_label() -> void:
+	if _client_total <= 0:
+		return
+	var checker = mpe.member_checker()
+	if checker == null or bool(checker.get("fs")):
+		return
+	var label = checker.get("ui")
+	if label == null or !is_instance_valid(label):
+		return
+	var wanted = tr("MP_UI WAITING FOR PLAYERS") + " (%d/%d)" % [_client_total, _client_total]
+	if str(label.text) != wanted:
+		label.text = wanted
 
 # --- item phases -----------------------------------------------------------
 
