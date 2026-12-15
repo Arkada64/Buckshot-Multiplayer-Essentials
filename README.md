@@ -6,16 +6,16 @@ The mod exists in **two editions, one per build of the game**. They are not inte
 
 | I play the… | Edition | What you install | Start at |
 | --- | --- | --- | --- |
-| **Steam** version (`steamapps\common\Buckshot Roulette`) | **Steam edition** — Godot 4 / GDScript · **Experimental / Untested** | the patched build installed in place, then plain `.gd` mod files | [Steam edition](#steam-edition) |
+| **Steam** version (`steamapps\common\Buckshot Roulette`) | **Steam edition** — Godot 4 / GDScript · **Experimental** | the patched build installed in place, then plain `.gd` mod files | [Steam edition](#steam-edition) |
 | **Xbox app / PC Game Pass** version (`C:\XboxGames\Buckshot Roulette`) | **Xbox edition** — Unity 6 / Photon Fusion | BepInEx 5 plus three DLLs | [Xbox edition](#xbox-edition) |
 
 Not sure which: look at the folder the game is installed in. `steamapps\common\Buckshot Roulette` is Steam; `C:\XboxGames\Buckshot Roulette\Content` is the Microsoft Store / Game Pass build. The two builds are unrelated under the hood, so a DLL from this repository does nothing at all on Steam, and a Steam mod file does nothing on Xbox.
 
 Everything here is **multiplayer only**, and everything is **host side**: the host installs and runs the mod, and players who join — modded or completely vanilla — need nothing. Nothing is sent to a server you do not control, nothing phones home, and nothing outside the game's own executable is ever touched.
 
-> ### ⚠️ Steam edition: Experimental / Untested
+> ### ⚠️ Steam edition: Experimental
 >
-> The Steam port is complete and unit-tested, but it has **not yet been played through real lobbies**. Lobby seating, bot turns and the randomizer inside a live match are unverified in play, and behaviour can still change between releases.
+> The Steam port compiles, boots and passes its unit suites, and earlier builds have been played in live lobbies. The latest fixes — the host-side arrival count and the bot roster for modded joiners — have not been played through yet, and behaviour can still change between releases.
 >
 > Treat it as experimental, keep the original executable backed up (the installer does that for you, and `Uninstall.bat` undoes everything), and expect rough edges. **The Xbox edition is the stable one.**
 
@@ -25,7 +25,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 
 |  | Xbox / PC Game Pass edition | Steam edition |
 | --- | --- | --- |
-| Status | stable | **Experimental / Untested** |
+| Status | stable | **Experimental** |
 | Game build | Unity 6 (`6000.2.x`), Mono, Photon Fusion | Godot 4.1.1, GDScript |
 | How the mod gets in | BepInEx 5.4.23 x64 loader; plugins patch the game's methods at runtime | one patched **copy** of the exe; mods are plain `.gd` files read at launch |
 | Install effort | extract BepInEx, drop in DLLs | build once, install once, then Play in Steam |
@@ -43,7 +43,7 @@ Everything here is **multiplayer only**, and everything is **host side**: the ho
 | Bot brain (item use, targets, glances, steals, jams) | yes | yes — 1:1 port of the same logic |
 | Same 36 bot names, no repeats per lobby | yes | yes |
 | Bots grab their own items from the briefcase on screen | yes | yes |
-| Bots listed in the lobby | yes | yes |
+| Bots listed in the lobby | yes | yes — on the host, and on joiners who also install the mod |
 | Bots listed in the in-game player tab | yes | no — [why](#why-steam-bots-do-not-show-in-the-player-tab) |
 | Host buttons | `ADD BOTS`, plus `F8`/`F9`/`F10` | an `ADD BOTS` row in the lobby, under `START GAME` (`REMOVE BOTS` once they are seated) |
 | Auto-seat on reaching the lobby | `AutoFill` (off behind a delay) | none — the `ADD BOTS` row is the only thing that seats a bot |
@@ -75,13 +75,15 @@ What that costs, in practice: an Xbox lobby needs everyone on the same game buil
 ---
 
 <a id="steam-edition"></a>
-# Steam edition — Experimental / Untested
+# Steam edition — Experimental
 
-**Godot 4.1 / GDScript.** One patched copy of the executable, then plain `.gd` mod files. **Experimental and untested in live lobbies:** it compiles, boots and passes its unit suites, but no real match has been played on it yet. Source, build script and technical notes are in [`steam-port/`](steam-port); the engine-level detail (pack layout, packet gates, why each mapping was chosen) is in [`steam-port/PORTING-NOTES.md`](steam-port/PORTING-NOTES.md).
+**Godot 4.1 / GDScript.** One patched copy of the executable, then plain `.gd` mod files. **Experimental:** it compiles, boots, passes its unit suites and has been played in live lobbies; the latest fixes (host-side arrival count, modded-client bot roster) still need a live match. Source, build script and technical notes are in [`steam-port/`](steam-port); the engine-level detail (pack layout, packet gates, why each mapping was chosen) is in [`steam-port/PORTING-NOTES.md`](steam-port/PORTING-NOTES.md).
 
 ## Install
 
 **From the download.** Extract the archive anywhere and run `Install.bat` (double-click). It finds the game through your Steam library folders, asks which mods you want — **bots**, **Round Randomizer**, or **both** — copies them into `<game>\mods`, and installs the loader into your own `Buckshot Roulette.exe`. Then press **Play** in Steam. `Uninstall.bat` puts everything back, and running `Install.bat` again is how you change your mind about which mods you have.
+
+Joiners do not need the mod. A joiner who runs `Install.bat` too gets the bot rows in the lobby, the bot names in the match and the right player count on the waiting screen; a joiner without it still joins and plays normally.
 
 **From this repository.** The same installer, run from the source:
 
@@ -138,9 +140,11 @@ Editing any of them is a text edit and a restart — no repack, no rebuild, no r
 
 **The flow is the Xbox one: everyone in, then bots.** Get your friends into the lobby first, then press `ADD BOTS` — a human who joins keeps their seat, and the bots only take what is left (`ReserveSeats` reserves chairs they will not touch), and nothing seats a bot until you press that row.
 
-**How they get seated.** A bot is added to the game's own lobby member list, so it appears in the lobby's player rows with its name, and its id is put where the game's START button looks for "this player's version is known" — that is the Xbox edition's `LobbyGate` problem, solved here through the game's own data instead of a code patch. The match then waits for every member to report that it has loaded, which a bot cannot do, so the mod reports it host-side, and the game seats the bots exactly as it seats people: shuffled into sockets with everyone else.
+**How they get seated.** A bot is added to the game's own lobby member list, so it appears in the lobby's player rows with its name, and its id is put where the game's START button looks for "this player's version is known" — that is the Xbox edition's `LobbyGate` problem, solved here through the game's own data instead of a code patch. The match then waits for every member to report that it has loaded, which a bot cannot do, so the mod reports each bot directly to the host's own checker, and the game seats the bots exactly as it seats people: shuffled into sockets with everyone else. The mod does not send the checker's member-list update to the lobby: that broadcast carried the host's count to clients, whose own Steam list holds real players only, and it is what showed `4/2` on a client's waiting screen while the host read `4/4`.
 
 Once the seats exist, the bots leave the lobby member list again. Broadcasts iterate that list, and a lobby refresh rebuilds it from Steam — which would look like every bot leaving at once and would tear their seats down mid-match.
+
+**Joiners and the bot roster.** A vanilla joiner still joins and plays normally, but it cannot draw a player Steam has never heard of: it sees real players only, in the lobby and at the table, and its waiting screen counts real players only. The host therefore also sends the bot roster on a side channel the game never reads (Steam P2P channel 1), unreliably, when it changes and every 1.5 s. A joiner who also has the mod reads it, adds the bot rows to the lobby list under the host's names, clears them again when the match starts (so the game does not read them as players who left), names bot seats and name tags in the match, and prints the host's full table count on the waiting screen. A joiner cannot change the match either way.
 
 <a id="why-steam-bots-do-not-show-in-the-player-tab"></a>
 **Why they are missing from the in-game player tab.** That tab is painted from the same lobby member list, so a seat that is not a Steam member is not in it. The table itself — seats, name tags, health bars, turns, the gun — is per-seat and correct. The trade is deliberate: a bot that stays in the list would be removed by any Steam persona or lobby refresh.
@@ -149,7 +153,7 @@ Once the seats exist, the bots leave the lobby member list again. Broadcasts ite
 
 **Item phases.** Bots open their briefcase, take items and close it again through the game's own grab and place requests, so the hand, the case, the grid and the inventory all play out on screen at the original timings (2 s to open, 0.85 s per grab, 0.85 s per placement, 20 s watchdog).
 
-**The brain** is a 1:1 port of the Xbox one: it counts the gun from public information only, uses cigarettes, magnifier, handsaw, inverter, phone, jammer, adrenaline, beer and remote in the same order and under the same conditions, steals and jams in two steps, sweeps the table with its glances before aiming, scores opponents on health, items, recent damage and grudges, never gambles on itself at one health, sits out its own death, and ends a turn it cannot act on after `TurnTimeout` seconds. It never reads the hidden sequence.
+**The brain** is a 1:1 port of the Xbox one: it counts the gun from public information only — the visible shell split, fired shells, magnifier and phone results, and chamber flips. It never reads the hidden sequence, and a stolen item teaches it nothing until it uses that item. It uses cigarettes, magnifier, handsaw, inverter, phone, jammer, adrenaline, beer and remote in the same order and under the same conditions, steals and jams in two steps, sweeps the table with its glances before aiming, scores opponents on health, items, recent damage and grudges, never gambles on itself at one health, sits out its own death, and ends a turn it cannot act on after `TurnTimeout` seconds. A cut barrel with an unknown chamber always aims at an opponent, never itself: the dealer's gamble-saw also goes at the player only.
 
 **Settings** — `%APPDATA%\Godot\app_userdata\Buckshot Roulette\buckshot.mpe.cfg`, written on first launch, read at startup.
 
@@ -179,7 +183,7 @@ Because the bug is not there. On Xbox the steal grid accepts clicks while the ac
 <a id="the-download"></a>
 ## The download, and why there is no exe in it
 
-The archive is about 40 KB and holds the whole thing:
+The archive is about 43 KB and holds the whole thing:
 
 ```
 Install.bat                 what you run
@@ -200,7 +204,9 @@ There is no executable in it, nothing packed or obfuscated, nothing downloaded a
 - **Bots are simulated by the host.** If the host leaves, they leave with it; there is no per-bot CPU cost, but there is no per-bot client either.
 - **Bots are not in the in-game player tab** (see above). They are in the lobby list and at the table.
 - **Host only.** Clients cannot add bots to someone else's lobby.
-- **They play fair.** They can misjudge a gun and get shot, they do not read chat, and they ignore medicine and handcuffs, capped at three beers per turn segment.
+- **Vanilla joiners see real players only.** Without the mod a joiner plays normally, but sees no bot rows in the lobby, no bot names in the match, and only the real-player count on the waiting screen.
+- **Modded joiners see the bots.** A joiner who also installs the mod gets the bot rows in the lobby, the bot names in the match and the host's full count on the waiting screen. They still cannot change the match, and the bot rows leave their lobby list when the match starts.
+- **They play fair.** They can misjudge a gun and get shot, they do not read chat, and they ignore medicine and handcuffs, capped at three beers per turn segment. They only use public information, and a stolen item teaches them nothing until they use it.
 - **No Adrenaline Fix**, because there is no bug to fix.
 - **Mods are code.** A `.gd` file in the mods folder runs with the game's own privileges; only install mods you have read.
 
@@ -593,7 +599,7 @@ If you install Bot Seats or Round Randomizer on a client, it does nothing there:
 
 For a private lobby with bots and a friend, on either edition:
 
-1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or run `install-steam.bat` (Steam).
+1. Install the host's edition: BepInEx 5 and all three DLLs (Xbox), or run `Install.bat` (Steam).
 2. Xbox only: install `AdrenalineFix.dll` on the friend too, if they care about adrenaline working.
 3. Seat two bots and keep one chair free for your friend — `ReserveSeats = 1` with `AutoFill = true` (Xbox), or `ReserveSeats = 1` and press `ADD BOTS` once your friend is in the lobby (Steam).
 4. Leave Round Randomizer at its defaults; the 2–10 shell, 35–65% live spread is what the bots reason about best.
@@ -602,6 +608,6 @@ For a private lobby with bots and a friend, on either edition:
 ## Notes
 
 - **Xbox edition** tested against the Microsoft Store build as of late 2026: Unity 6 (`6000.2.x`), Photon Fusion, BepInEx 5.4.23.5.
-- **Steam edition** targets the Godot 4.1.1 build currently on Steam (appid 2835570) and is **Experimental / Untested**: complete, unit-tested and boot-tested, but still to be played through real lobbies. `mpe.log` is the fastest way to report anything odd.
+- **Steam edition** targets the Godot 4.1.1 build currently on Steam (appid 2835570) and is **Experimental**: unit-tested, boot-tested and played in live lobbies, with the latest fixes still to be checked in play. `mpe.log` is the fastest way to report anything odd.
 - Not affiliated with the game's developers or publishers. Use at your own risk, in private lobbies.
 - No game assets, game code or decompiled assemblies are distributed here. The Steam edition's build script patches a copy of your own executable and writes it next to itself.

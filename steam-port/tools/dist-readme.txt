@@ -47,15 +47,17 @@ LIMITS
   with any version.
 - Joiners without the mod play normally but see only real players. They do
   not see bot rows in the lobby, bot names in the match, or the right player
-  count on the waiting screen (for example 4/2 instead of 4/4).
+  count on the waiting screen (for example 2/2 while the host reads 4/4).
 - Joiners with the mod see bot rows in the lobby, bot names in the match and
   the right player count. They still cannot change the match.
 - Nobody sees bots in the in-game Tab player list. The table, health bars,
   name tags and turns show them correctly.
 - Bots fill empty chairs only, up to 4 players at the table. The bot button
-  is in the lobby (bottom-left) and host only.
-- Bots use only public information: they never look at the shuffled shell
-  order.
+  is an ADD BOTS row in the lobby, under START GAME, and host only.
+- Bots use only public information: the visible shell split, fired shells,
+  magnifier and phone results and chamber flips. They never look at the
+  shuffled shell order. A cut barrel with an unknown chamber always aims at
+  an opponent, never the bot itself.
 - Single-player is not changed.
 - A game update or Steam "Verify integrity of game files" removes the patch.
   Run Install.bat again to restore the mods.
